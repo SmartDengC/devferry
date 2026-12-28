@@ -30,7 +30,7 @@ export function ProviderForm({profiles,selectedId,bridge,onSaved,onDeleted,onBac
   }
   const existing=profiles.some(x=>x.id===profile.id);
   return <section className="settings-panel" aria-label="供应商配置">
-    <header className="section-header"><div><div className="eyebrow">PROVIDERS</div><h2>供应商设置</h2><p>自定义协议、网关和模型。</p></div><button type="button" onClick={()=>{setKey("");onBack();}} disabled={pending}>返回聊天</button></header>
+    <header className="section-header"><h2>供应商设置</h2><button type="button" onClick={()=>{setKey("");onBack();}} disabled={pending}>返回聊天</button></header>
     <div className="provider-tabs">{profiles.map(p=><button type="button" key={p.id} className={p.id===profile.id?"selected":""} disabled={pending} onClick={()=>choose(p)}>{p.name}</button>)}<button type="button" disabled={pending} onClick={()=>choose()} aria-label="新增供应商">＋ 新增供应商</button></div>
     <form onSubmit={save} className="provider-form">
       <label>供应商名称<input required value={profile.name} onChange={e=>update("name",e.target.value)} disabled={pending}/></label>
@@ -57,7 +57,7 @@ export function ProviderForm({profiles,selectedId,bridge,onSaved,onDeleted,onBac
         }}>确认删除供应商</button>}
         {confirmDelete&&<button type="button" disabled={pending} onClick={()=>setConfirmDelete(false)}>取消删除</button>}
       </div>
-      <p className="muted-text">正式连接测试可能发起极短模型请求并计费；Mock 模式不会调用模型。</p><div role="status" className="notice">{notice}</div>
+      <p className="muted-text form-hint">连接测试可能产生少量 token 费用。</p><div role="status" className="notice">{notice}</div>
     </form>
   </section>;
 }

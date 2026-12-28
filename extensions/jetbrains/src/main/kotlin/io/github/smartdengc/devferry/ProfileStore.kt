@@ -11,7 +11,7 @@ internal fun validateProfile(input:JsonElement?):JsonObject {
     val protocol=clean(p["protocol"],128);require(protocol in listOf("openai-chat","anthropic-messages"))
     val base=clean(p["baseUrl"],2048)
     val uri=URI(base);require(uri.host!=null&&uri.userInfo==null&&uri.rawQuery==null&&uri.rawFragment==null)
-    require(uri.scheme=="https"||(uri.scheme=="http"&&uri.host in listOf("localhost","127.0.0.1","[::1]","::1")))
+    require(uri.scheme.equals("https",ignoreCase=true)||uri.scheme.equals("http",ignoreCase=true))
     val path=(uri.rawPath?:"").trimEnd('/')
     require(!Regex("%2f|%5c|/(chat/completions|messages)$",RegexOption.IGNORE_CASE).containsMatchIn(path))
     val mode=clean(p["proxyMode"],128);require(mode in listOf("direct","explicit"))

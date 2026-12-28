@@ -21,7 +21,7 @@ P0 原有 hello/ready 与 ping/pong 保持不变；P4 才开发完整私有 Chat
 
 ## 供应商配置与网络
 
-公开 profile 只接受规定字段；API Key 单独由宿主传入 PrivateChatRequest，不通过公开 profile 或错误回调。请求 URL 示例：`https://example.test/v1` 或 `https://example.test/api/v1`，分别追加相应 endpoint，不重复 /v1；拒绝 query、fragment、内嵌凭据、完整终端路径。默认 HTTPS，开发 mock 只允许明确 loopback HTTP。模型 ID 手工配置；默认 maxOutputTokens=4096、timeoutMs=60000。
+公开 profile 只接受规定字段；API Key 单独由宿主传入 PrivateChatRequest，不通过公开 profile 或错误回调。请求 URL 示例：`https://example.test/v1` 或 `https://example.test/api/v1`，分别追加相应 endpoint，不重复 /v1；拒绝 query、fragment、内嵌凭据、完整终端路径。支持 HTTPS 与 HTTP API 根地址。模型 ID 手工配置；默认 maxOutputTokens=4096、timeoutMs=60000。
 
 OpenAI 发送 Bearer、model/messages/stream/max_tokens；Anthropic 发送 x-api-key 与固定 anthropic-version 2023-06-01、独立 system、model/messages/stream/max_tokens。V0.1 的 OpenAI-compatible 采用常见 Chat Completions max_tokens 字段，不保证所有供应商或只支持 max_completion_tokens/Responses API 的模型兼容；不为参数不兼容自动重试以免重复付费。
 

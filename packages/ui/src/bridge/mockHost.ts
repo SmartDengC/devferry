@@ -53,8 +53,7 @@ export function createMockHost(options:MockOptions={}) {
     const id=text(p.id),name=text(p.name),baseUrl=text(p.baseUrl),modelId=text(p.modelId);
     if(p.protocol!=="openai-chat"&&p.protocol!=="anthropic-messages")throw Error("Invalid protocol");
     let url:URL;try{url=new URL(baseUrl);}catch{throw Error("Invalid URL");}
-    if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol)||
-      (url.protocol==="http:"&&!["localhost","127.0.0.1","[::1]"].includes(url.hostname)))throw Error("Invalid URL");
+    if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol))throw Error("Invalid URL");
     if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw Error("Invalid proxy");
     let proxyUrl:string|undefined;
     if(p.proxyMode==="explicit"){const proxy=new URL(text(p.proxyUrl));if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash)throw Error("Invalid proxy");proxyUrl=proxy.origin;}
@@ -130,6 +129,11 @@ export function createMockHost(options:MockOptions={}) {
         case "chat.list":result=summaries();break;
         case "chat.new":result=cloneSession(newSession());break;
         case "chat.load":result=cloneSession(current(object(payload).sessionId));break;
+        case "chat.rename":{
+          const p=object(payload),s=current(p.sessionId),title=text(p.title).trim();
+          if(title.length>100)throw Error("Title too long");
+          s.title=title;result={id:s.id,title:s.title};break;
+        }
         case "chat.delete":{const s=current(object(payload).sessionId);if(active.has(s.id))throw Error("Active session");sessions.delete(s.id);result={ok:true};break;}
         case "chat.start":result=begin(payload,false);break;
         case "chat.regenerate":result=begin(payload,true);break;

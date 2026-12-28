@@ -11,7 +11,7 @@ function safeUrl(value:unknown,proxy=false):string {
   if(url.username||url.password||/[?#]/.test(raw))throw Error("Invalid public URL");
   if(proxy){
     if(url.protocol!=="http:"||url.pathname!=="/")throw Error("Invalid public proxy");
-  }else if(url.protocol!=="https:"&&!(url.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(url.hostname)))throw Error("Invalid public URL");
+  }else if(url.protocol!=="https:"&&url.protocol!=="http:")throw Error("Invalid public URL");
   return raw;
 }
 /** Reconstruct only documented fields; unexpected Key or private fields are discarded. */

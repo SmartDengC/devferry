@@ -38,6 +38,14 @@ class ChatHostTest {
         f.profiles.delete("p")
         assertTrue(f.keys.isEmpty());assertEquals(0,f.profiles.list().size())
     }
+    @Test fun savesAndReloadsRemoteHttpProvider() {
+        val f=Fixture()
+        val url="http://gateway.example:15000/api/v1"
+        val saved=f.profiles.save(profile("$url/"),"fixture-key")
+        assertEquals(url,saved["baseUrl"].asString)
+        assertTrue(saved["hasKey"].asBoolean)
+        assertEquals(saved,f.profiles.list()[0])
+    }
     @Test fun providerMetadataWriteThroughSurvivesNewServiceInstance(){
         val root=Files.createTempDirectory("devferry-provider")
         val first=LocalMetadata(root)
@@ -76,7 +84,8 @@ class ChatHostTest {
         val events=CopyOnWriteArrayList<JsonObject>()
         val core=CoreProcess({Path.of(node!!)},{Path.of(entry!!)})
         val selected=json("path" to "test.kt","text" to "val x=1","language" to "kotlin")
-        val bridge=HostBridge(f.profiles,f.history,core,{selected},{}, {events.add(it)})
+        val inbox=ChatSelectionInbox()
+        val bridge=HostBridge(f.profiles,f.history,core,{null},{}, {events.add(it)},inbox::take)
         val n=AtomicInteger()
         fun req(method:String,payload:JsonObject=JsonObject(),id:String=n.incrementAndGet().toString())=bridge.handle(json("version" to 1,"id" to id,"method" to method,"payload" to payload).toString()).get(10,TimeUnit.SECONDS)
         fun ok(method:String,p:JsonObject=JsonObject())=req(method,p).also{assertTrue(method,it["ok"].asBoolean)}.get("result")
@@ -89,7 +98,10 @@ class ChatHostTest {
             val sid=ok("chat.new").asJsonObject["id"].asString
             val start=json("requestId" to "r1","sessionId" to sid,"profileId" to "p","userMessageId" to "u","prompt" to "question","selection" to selected)
             assertFalse(req("chat.start",start)["ok"].asBoolean)
-            ok("context.getSelection")
+            val shortcut=json("source" to "shortcut")
+            inbox.offer(selected)
+            assertEquals(selected,ok("context.getSelection",shortcut))
+            assertTrue(ok("context.getSelection",shortcut).isJsonNull)
             ok("chat.start",start);waitFor("r1","done")
             assertTrue(requests[0]["messages"].asJsonArray[0].asJsonObject["content"].asString.contains("val x=1"))
             ok("chat.regenerate",json("requestId" to "r2","sessionId" to sid,"profileId" to "p2"));waitFor("r2","done")

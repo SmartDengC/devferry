@@ -16,6 +16,7 @@ export const emptyChat:ChatState={sessionId:"",title:"新会话",messages:[]};
 
 export type ChatAction=
   | {type:"load";session:SessionSnapshot}
+  | {type:"rename";sessionId:string;title:string}
   | {type:"start";requestId:string;prompt?:string;userId?:string;regenerate?:boolean}
   | {type:"event";event:ChatEvent};
 
@@ -33,6 +34,9 @@ export function describeError(event:Extract<ChatEvent,{type:"error"}>):string {
 export function chatReducer(state:ChatState,action:ChatAction):ChatState {
   if(action.type==="load"){
     return {sessionId:action.session.id,title:action.session.title,messages:action.session.messages.map(({id,role,content})=>({id,role,content}))};
+  }
+  if(action.type==="rename"){
+    return state.sessionId===action.sessionId?{...state,title:action.title}:state;
   }
   if(action.type==="start"){
     if(!state.sessionId||state.turn?.phase==="streaming")return state;

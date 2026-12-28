@@ -30,7 +30,7 @@ cd extensions/jetbrains
 ./gradlew -PlocalIdePath="/Applications/IntelliJ IDEA.app" buildPlugin
 ```
 
-其他系统的开发者可用固定 SDK（省略 localIdePath）；尚未实测。产物 `build/distributions/devferry-jetbrains-0.1.0.zip`。在 IDEA Settings → Plugins → 齿轮 → Install Plugin from Disk… 选择 ZIP；重启打开右侧 **DevFerry**，点击“选择 Node 22”选择本机 Node 22 可执行文件（例如 nvm 安装后用 `nvm use 22; command -v node` 查看路径），填写自定义供应商协议、Base URL、Model ID、API Key，返回 Chat。手动连接测试可能产生小额模型费用；生产 Base URL 使用 HTTPS，HTTP 仅 loopback。
+其他系统的开发者可用固定 SDK（省略 localIdePath）；尚未实测。产物 `build/distributions/devferry-jetbrains-0.1.0.zip`。在 IDEA Settings → Plugins → 齿轮 → Install Plugin from Disk… 选择 ZIP；重启打开右侧 **DevFerry**，点击“选择 Node 22”选择本机 Node 22 可执行文件（例如 nvm 安装后用 `nvm use 22; command -v node` 查看路径），填写自定义供应商协议、Base URL、Model ID、API Key，返回 Chat。手动连接测试可能产生小额模型费用；Base URL 支持 HTTPS 和 HTTP。
 
 ## 复现实测
 

@@ -9,6 +9,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.ide.ui.LafManagerListener
+import com.intellij.ui.JBColor
 import com.intellij.ui.content.ContentFactory
 import com.intellij.ui.jcef.*
 import org.cef.browser.CefBrowser
@@ -39,15 +41,15 @@ class ChatToolWindowFactory:ToolWindowFactory {
         }
         val resource=BundledCore(runtimeTarget)
         if(!resource.matchesHost()){
-            panel.add(JLabel("DevFerry: 缺少或不匹配的内置 Node，请安装 $runtimeTarget 平台版本。"))
+            panel.add(JLabel("DevFerry: 缺少或不匹配的运行环境，请安装 $runtimeTarget 平台版本。"))
             return
         }
-        val label=JLabel("DevFerry · 内置 Node 22 ($runtimeTarget)")
-        panel.add(label,BorderLayout.NORTH)
         val browser=JBCefBrowser()
         val query=JBCefJSQuery.create(browser as JBCefBrowserBase)
         Disposer.register(lifetime,browser);Disposer.register(lifetime,query)
         val source=SelectionSource(project)
+        val selectionInbox=project.service<ChatSelectionInbox>()
+        val chatReady=AtomicBoolean()
         val id=uuid();val url="file:///devferry-$id/index.html"
         // Exact virtual document only; no external navigation or arbitrary local file access.
         browser.setOpenLinksInExternalBrowser(false)
@@ -58,14 +60,25 @@ class ChatToolWindowFactory:ToolWindowFactory {
         val core=CoreProcess({resource.node()},{resource.entry()})
         val projectKey=project.basePath?:project.locationHash
         val history=HistoryStore(Path.of(PathManager.getConfigPath()).resolve("devferry"),projectKey)
-        fun post(message:JsonObject){
+        fun execute(script:String){
             if(disposed.get())return
             ApplicationManager.getApplication().invokeLater{
                 if(!disposed.get()&&!project.isDisposed&&!browser.isDisposed)
-                    browser.cefBrowser.executeJavaScript("window.__devferryReceive?.(JSON.parse("+gson.toJson(message.toString())+"))",url,0)
+                    browser.cefBrowser.executeJavaScript(script,url,0)
             }
         }
-        val bridge=HostBridge(settings.store,history,core,{source.get()},{source.copy(it)},{post(json("version" to 1,"id" to uuid(),"method" to "chat.event","payload" to it))})
+        fun post(message:JsonObject)=execute("window.__devferryReceive?.(JSON.parse("+gson.toJson(message.toString())+"))")
+        fun notifySelection(){
+            if(chatReady.get()&&selectionInbox.hasSelection())execute("window.dispatchEvent(new Event('devferry:editor-selection'))")
+        }
+        fun notifyTheme(){
+            val theme=if(JBColor.isBright())"light" else "dark"
+            execute("window.dispatchEvent(new CustomEvent('devferry:theme',{detail:'$theme'}))")
+        }
+        project.messageBus.connect(lifetime).subscribe(ChatSelectionListener.TOPIC,ChatSelectionListener{notifySelection()})
+        ApplicationManager.getApplication().messageBus.connect(lifetime).subscribe(LafManagerListener.TOPIC,LafManagerListener{if(chatReady.get())notifyTheme()})
+        val bridge=HostBridge(settings.store,history,core,{source.get()},{source.copy(it)},
+            {post(json("version" to 1,"id" to uuid(),"method" to "chat.event","payload" to it))},selectionInbox::take)
         Disposer.register(lifetime){
             disposed.set(true)
             ApplicationManager.getApplication().executeOnPooledThread{bridge.close();resource.close()}
@@ -75,10 +88,14 @@ class ChatToolWindowFactory:ToolWindowFactory {
                 if(!bool(reply["ok"])&&reply["error"]?.asString=="HISTORY_DAMAGED")ApplicationManager.getApplication().invokeLater{
                     if(!project.isDisposed)com.intellij.openapi.ui.Messages.showWarningDialog(project,"本地会话历史损坏，原文件已保留。","DevFerry")
                 }
-                if(java.lang.Boolean.getBoolean("devferry.chat.autoOpen")&&bool(reply["ok"])&&
-                    runCatching{com.google.gson.JsonParser.parseString(raw).asJsonObject["method"].asString=="chat.list"}.getOrDefault(false))
-                    Logger.getInstance(ChatToolWindowFactory::class.java).info("DEVFERRY_P5_HOST_READY")
                 post(reply)
+                if(bool(reply["ok"])&&runCatching{com.google.gson.JsonParser.parseString(raw).asJsonObject["method"].asString=="chat.list"}.getOrDefault(false)){
+                    chatReady.set(true)
+                    notifyTheme()
+                    notifySelection()
+                    if(java.lang.Boolean.getBoolean("devferry.chat.autoOpen"))
+                        Logger.getInstance(ChatToolWindowFactory::class.java).info("DEVFERRY_P5_HOST_READY")
+                }
             }
             JBCefJSQuery.Response("accepted")
         }

@@ -12,6 +12,20 @@ async function setup(delayMs=20){
   await screen.findByRole("combobox",{name:"模型"});
   return {host,bridge,seen,close:()=>{result.unmount();bridge.dispose();host.dispose();}};
 }
+it("previews a shortcut selection without replacing the draft or sending a message",async()=>{
+  const app=await setup();
+  try{
+    const input=screen.getByRole("textbox",{name:"消息"});
+    fireEvent.change(input,{target:{value:"解释这段代码"}});
+    fireEvent.click(screen.getByRole("button",{name:"供应商设置"}));
+    fireEvent(window,new Event("devferry:editor-selection"));
+    expect(await screen.findByText("demo/Example.ts")).toBeInTheDocument();
+    expect(screen.getByRole("textbox",{name:"消息"})).toHaveValue("解释这段代码");
+    expect(screen.getByRole("textbox",{name:"消息"})).toHaveFocus();
+    expect(app.seen).toContainEqual({method:"context.getSelection",payload:{source:"shortcut"}});
+    expect(app.seen.some(x=>x.method==="chat.start")).toBe(false);
+  }finally{app.close();}
+});
 it("streams, completes, regenerates without duplicate user message, opens and deletes history",async()=>{
   const app=await setup();
   try{
@@ -35,6 +49,34 @@ it("streams, completes, regenerates without duplicate user message, opens and de
     expect(app.seen.some(x=>x.method==="chat.delete")).toBe(true);
   }finally{app.close();}
 });
+it("follows streaming replies only while the reader is near the bottom",async()=>{
+  const app=await setup(100);
+  try{
+    const log=screen.getByRole("log",{name:"对话消息"});
+    let height=1000;
+    Object.defineProperties(log,{clientHeight:{value:400},scrollHeight:{get:()=>height}});
+    fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"滚动测试"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    expect(log.scrollTop).toBe(600);
+
+    log.scrollTop=180;
+    fireEvent.scroll(log);
+    height=1200;
+    await within(log).findByText("流式响应演示");
+    expect(log.scrollTop).toBe(180);
+
+    log.scrollTop=800;
+    fireEvent.scroll(log);
+    height=1400;
+    await within(log).findByText("正在通过共享 Chat 界面接收模拟数据。");
+    expect(log.scrollTop).toBe(1000);
+
+    log.scrollTop=200;
+    fireEvent.scroll(log);
+    await screen.findByText("生成完成");
+    expect(log.scrollTop).toBe(200);
+  }finally{app.close();}
+});
 it("previews/removes selection before sending and stops a live answer",async()=>{
   const app=await setup(100);
   try{
@@ -51,6 +93,22 @@ it("previews/removes selection before sending and stops a live answer",async()=>
     const start=app.seen.find(x=>x.method==="chat.start");
     expect(start?.payload).not.toHaveProperty("selection");
     expect(app.seen.some(x=>x.method==="chat.cancel")).toBe(true);
+  }finally{app.close();}
+});
+it("sends on Enter without submitting during IME composition or Shift+Enter",async()=>{
+  const app=await setup();
+  try{
+    const input=screen.getByRole("textbox",{name:"消息"});
+    fireEvent.change(input,{target:{value:"你好\n这是第二行"}});
+    expect(fireEvent.keyDown(input,{key:"Enter",shiftKey:true})).toBe(true);
+    expect(fireEvent.keyDown(input,{key:"Enter",isComposing:true})).toBe(true);
+    expect(fireEvent.keyDown(input,{key:"Enter",keyCode:229})).toBe(true);
+    expect(app.seen.filter(x=>x.method==="chat.start")).toHaveLength(0);
+    expect(fireEvent.keyDown(input,{key:"Enter"})).toBe(false);
+    await screen.findByText("生成完成");
+    const starts=app.seen.filter(x=>x.method==="chat.start");
+    expect(starts).toHaveLength(1);
+    expect(starts[0]?.payload).toMatchObject({prompt:"你好\n这是第二行"});
   }finally{app.close();}
 });
 it("sends only explicitly selected context and model ID",async()=>{
@@ -80,4 +138,69 @@ it.each([["auth","认证失败，请检查 API Key。"],["rate_limit","供应商
     expect(screen.getByRole("button",{name:"重新生成"})).toBeEnabled();
     expect(JSON.stringify(host.snapshot())).not.toContain("流式响应演示");
   }finally{result.unmount();bridge.dispose();host.dispose();}
+});
+
+it("renames a session inline and cancels on Escape",async()=>{
+  const app=await setup();
+  try{
+    fireEvent.click(screen.getByRole("button",{name:"重命名会话 新会话"}));
+    const input=screen.getByRole("textbox",{name:"编辑会话名称"});
+    fireEvent.change(input,{target:{value:"被取消的标题"}});
+    fireEvent.keyDown(input,{key:"Escape"});
+    expect(screen.queryByRole("textbox",{name:"编辑会话名称"})).not.toBeInTheDocument();
+    expect(app.seen.filter(x=>x.method==="chat.rename")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button",{name:"重命名会话 新会话"}));
+    const nextInput=screen.getByRole("textbox",{name:"编辑会话名称"});
+    fireEvent.change(nextInput,{target:{value:"溢出检查讨论"}});
+    fireEvent.keyDown(nextInput,{key:"Enter"});
+    await waitFor(()=>expect(screen.getByRole("heading",{name:"溢出检查讨论"})).toBeInTheDocument());
+    expect(screen.getByRole("button",{name:"溢出检查讨论"})).toBeInTheDocument();
+    expect(app.seen.some(x=>x.method==="chat.rename"&&JSON.stringify(x.payload).includes("溢出检查讨论"))).toBe(true);
+  }finally{app.close();}
+});
+
+it("toggles dark theme manually and responds to host theme events",async()=>{
+  const app=await setup();
+  try{
+    expect(document.documentElement.dataset.theme).toBe("light");
+    fireEvent.click(screen.getByRole("button",{name:"切换暗色主题"}));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    fireEvent.click(screen.getByRole("button",{name:"切换亮色主题"}));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    window.dispatchEvent(new CustomEvent("devferry:theme",{detail:"dark"}));
+    await waitFor(()=>expect(document.documentElement.dataset.theme).toBe("dark"));
+  }finally{
+    delete document.documentElement.dataset.theme;
+    app.close();
+  }
+});
+
+it("quotes selected reply text into prompt via context menu and Cmd/Ctrl+L",async()=>{
+  const app=await setup();
+  try{
+    const input=screen.getByRole("textbox",{name:"消息"});
+    fireEvent.change(input,{target:{value:"第一轮"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText("生成完成");
+    const replyEl=screen.getByText(/流式响应演示/);
+    const selectReply=(text:string)=>{
+      const range=document.createRange();
+      range.selectNodeContents(replyEl);
+      const sel=window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      // jsdom Range.toString() works on text nodes; verify selection is non-empty
+      expect(sel.toString()).toContain(text);
+    };
+
+    selectReply("流式响应演示");
+    fireEvent.contextMenu(replyEl);
+    fireEvent.click(screen.getByRole("menuitem",{name:/引用到提问/}));
+    expect(input).toHaveValue("> 流式响应演示\n\n");
+
+    selectReply("流式响应演示");
+    fireEvent.keyDown(window,{key:"l",ctrlKey:true});
+    expect(input).toHaveValue("> 流式响应演示\n\n> 流式响应演示\n\n");
+  }finally{app.close();}
 });

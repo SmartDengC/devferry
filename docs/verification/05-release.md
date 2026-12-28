@@ -22,7 +22,7 @@ Use **Settings → Plugins → gear → Install Plugin from Disk…**, select th
 | API Key | enter in IDE | enter in IDE |
 | Proxy | direct or explicit HTTP proxy | direct or explicit HTTP proxy |
 
-The example domain and IDs are placeholders, not working providers. Enter a trusted supplier's actual API root; the Core appends `/chat/completions` or `/messages` and normalizes one `/v1` suffix. HTTPS is required except loopback HTTP used for local mocks. Do not enter a complete operation endpoint such as `…/v1/messages`. OpenAI Responses API is not supported in this version.
+The example domain and IDs are placeholders, not working providers. Enter a trusted supplier's actual API root; the Core appends `/chat/completions` or `/messages` and normalizes one `/v1` suffix. HTTPS and HTTP API roots are supported. Do not enter a complete operation endpoint such as `…/v1/messages`. OpenAI Responses API is not supported in this version.
 
 Choose **直连** or **显式 HTTP 代理**, with an address such as `http://127.0.0.1:7890` only if your own proxy is running there and supports HTTP CONNECT. The proxy URL cannot contain credentials, a path, or a query. The Core does not fall back to inherited shell proxy variables, does not auto-discover system proxies, does not follow redirects, and keeps TLS verification enabled. Re-enter the model Key when changing the endpoint, protocol, or proxy. Click 保存供应商 and optionally 测试连接 (one short request, capped at 8 output tokens and 15 seconds; a real service may bill for it).
 

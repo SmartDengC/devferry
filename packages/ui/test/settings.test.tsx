@@ -3,7 +3,7 @@ import {it,expect} from "vitest";
 import {ChatPanel} from "../src/chat/ChatPanel";
 import {BridgeClient} from "../src/bridge/client";
 import {createMockHost} from "../src/bridge/mockHost";
-it("saves a custom Anthropic profile, clears Key, exposes only hasKey and permits test",async()=>{
+it("saves a remote HTTP Anthropic profile, clears Key, exposes only hasKey and permits test",async()=>{
   const seen:Array<{method:string;payload:unknown}>=[];
   const host=createMockHost({onRequest:(method,payload)=>seen.push({method,payload}),clipboard:async()=>{}});
   const bridge=new BridgeClient(host.transport,2000);
@@ -14,7 +14,7 @@ it("saves a custom Anthropic profile, clears Key, exposes only hasKey and permit
     fireEvent.click(screen.getByRole("button",{name:"新增供应商"}));
     fireEvent.change(screen.getByLabelText("供应商名称"),{target:{value:"我的网关"}});
     fireEvent.change(screen.getByLabelText("协议"),{target:{value:"anthropic-messages"}});
-    fireEvent.change(screen.getByLabelText("Base URL"),{target:{value:"https://gateway.example/v1"}});
+    fireEvent.change(screen.getByLabelText("Base URL"),{target:{value:"http://gateway.example:15000/api/v1/"}});
     fireEvent.change(screen.getByLabelText("Model ID"),{target:{value:"custom-model"}});
     fireEvent.change(screen.getByLabelText("API Key"),{target:{value:"fake-key-for-ui-test"}});
     fireEvent.click(screen.getByRole("button",{name:"保存供应商"}));
