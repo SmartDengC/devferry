@@ -11,3 +11,7 @@ function reply(input: unknown, type: SmokeRequest["type"], response: SmokeReply[
 }
 export const makePong = (input: unknown) => reply(input, "ping", "pong");
 export const makeReady = (input: unknown) => reply(input, "hello", "ready");
+
+export * from "./provider";
+export * from "./chat";
+export * from "./bridge";
