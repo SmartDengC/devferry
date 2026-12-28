@@ -29,8 +29,12 @@ DevFerry is a planned local-first AI chat assistant for developers. The first re
 - [V0.1 技术设计 / Design](docs/superpowers/specs/2026-12-28-ai-ide-assistant-design.md)
 - [V0.1 实施计划 / Implementation plan](docs/superpowers/plans/2026-12-28-ai-ide-assistant-v0.1-plan.md)
 
-**Status:** P0 toolchain and bridge smoke tests are implemented; model chat is not implemented yet. The initial validation targets desktop VS Code and IntelliJ IDEA on macOS ARM64. Agent mode, MCP, automatic editing, and code completion are outside the first release.
+**Status:** P0 toolchain/bridge validation and P1 standalone Chat Core are implemented. Both provider adapters are verified against local mock responses; IDEs still expose only the P0 smoke interface, not a Chat panel. The initial validation targets desktop VS Code and IntelliJ IDEA on macOS ARM64. Agent mode, MCP, automatic editing, and code completion are outside the first release.
 
 ## Development (P0)
 
 See [P0 toolchain and smoke-test verification](docs/verification/00-toolchain.md) for setup, commands and observed results.
+
+## Development (P1)
+
+See [P1 Chat Core verification](docs/verification/01-core.md) for configuration, API contracts, tests and a no-cost local mock demo.
