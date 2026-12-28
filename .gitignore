@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.vscode-test/
+*.vsix
+.gradle/
+.intellijPlatform/
+build/
+.idea/
+*.iml
+.env
+.env.*
+.kotlin/
+.superpowers/
+.DS_Store
+*.log
