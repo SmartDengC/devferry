@@ -56,7 +56,13 @@ export function createMockHost(options:MockOptions={}) {
     if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol))throw new Error("Invalid URL");
     if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw new Error("Invalid proxy");
     let proxyUrl:string|undefined;
-    if(p.proxyMode==="explicit"){const proxy=new URL(text(p.proxyUrl));if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash)throw new Error("Invalid proxy");proxyUrl=proxy.origin;}
+    if(p.proxyMode==="explicit"){
+      const proxy=new URL(text(p.proxyUrl));
+      if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash){
+        throw new Error("Invalid proxy");
+      }
+      proxyUrl=proxy.origin;
+    }
     const maxOutputTokens=Number(p.maxOutputTokens),timeoutMs=Number(p.timeoutMs);
     if(!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>1000000||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000)throw new Error("Invalid limits");
     const hasKey=Boolean(typeof raw.apiKey==="string"&&raw.apiKey.trim())||Boolean(profiles.find(x=>x.id===id)?.hasKey);
