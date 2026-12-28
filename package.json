@@ -1,0 +1,17 @@
+{
+  "name": "devferry",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.3.0",
+  "engines": { "node": ">=22 <23" },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "typescript": "5.8.3",
+    "vitest": "3.2.4"
+  }
+}

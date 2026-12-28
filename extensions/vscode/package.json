@@ -1,0 +1,37 @@
+{
+  "name": "devferry",
+  "displayName": "DevFerry",
+  "description": "DevFerry P0 bridge smoke test",
+  "publisher": "SmartDengC",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:devferry.smoke"
+  ],
+  "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "devferry.smoke",
+          "name": "DevFerry Smoke",
+          "type": "webview"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:ide": "node test/run.cjs"
+  },
+  "dependencies": {
+    "@assistant/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.100.0",
+    "@vscode/test-electron": "2.5.2"
+  }
+}
