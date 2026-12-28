@@ -45,3 +45,26 @@ tasks.named<JavaExec>("runIde") {
     providers.gradleProperty("smokeNode").orNull?.let { systemProperty("devferry.smoke.node", it) }
     providers.gradleProperty("smokeEntry").orNull?.let { systemProperty("devferry.smoke.entry", it) }
 }
+
+// Package exactly the same production UI and bundled Node worker used by the shared workspace.
+tasks.processResources {
+    val ui = rootProject.file("../../packages/ui/dist")
+    val core = rootProject.file("../../packages/core/dist/stdio.cjs")
+    doFirst { require(ui.resolve("index.html").isFile && core.isFile) { "Run pnpm -r build and pnpm --filter @assistant/core bundle:stdio first" } }
+    from(ui) { into("chat-ui") }
+    from(core) { into("chat-core") }
+}
+tasks.named<JavaExec>("runIde") {
+    providers.gradleProperty("chatNode").orNull?.let { systemProperty("devferry.chat.node", it) }
+    if (providers.gradleProperty("chatAutoOpen").orNull == "true") systemProperty("devferry.chat.autoOpen", "true")
+    if (providers.gradleProperty("chatDebug").orNull == "true") {
+        // Only the synthetic runIde test sandbox uses these JVM flags; installed IDE is unchanged.
+        systemProperty("devferry.chat.debug", "true")
+        systemProperty("idea.trust.all.projects", "true")
+        systemProperty("jcef.remote.enabled", "false")
+        systemProperty("ide.browser.jcef.debug.port.random.enabled", "true")
+    }
+}
+
+// Include the developer-preview runtime instructions alongside the built plugin JAR.
+tasks.named<Zip>("buildPlugin") { from(rootProject.file("README.md")) }

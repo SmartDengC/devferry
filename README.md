@@ -29,7 +29,7 @@ DevFerry is a planned local-first AI chat assistant for developers. The first re
 - [V0.1 技术设计 / Design](docs/superpowers/specs/2026-12-28-ai-ide-assistant-design.md)
 - [V0.1 实施计划 / Implementation plan](docs/superpowers/plans/2026-12-28-ai-ide-assistant-v0.1-plan.md)
 
-**Status:** P0 toolchain/bridge validation, P1 standalone Chat Core, P2 shared React Chat UI and P3 VS Code Chat integration are implemented. Both providers are verified using local mocks; the UI can be previewed with a non-networked Mock Host. A desktop VS Code VSIX can be built and installed; JetBrains remains at the P0 smoke interface until P4. The initial validation targets desktop VS Code and IntelliJ IDEA on macOS ARM64. Agent mode, MCP, automatic editing, and code completion are outside the first release.
+**Status:** P0 toolchain/bridge validation, P1 standalone Chat Core, P2 shared React Chat UI, P3 VS Code Chat integration and P4 JetBrains Chat integration are implemented. Both providers are verified using local mocks; the UI can be previewed with a non-networked Mock Host. Desktop VS Code VSIX and JetBrains plugin ZIP can be built and installed; the P4 JetBrains package uses an explicitly selected local Node 22 executable until P5 bundles the runtime. The initial validation targets desktop VS Code and IntelliJ IDEA on macOS ARM64. Agent mode, MCP, automatic editing, and code completion are outside the first release.
 
 ## Development (P0)
 
@@ -46,3 +46,7 @@ Run `pnpm -r build` then `pnpm --filter @assistant/ui dev` and open the localhos
 ## Development (P3)
 
 Run `pnpm -r build` and `pnpm --filter devferry package` to produce `extensions/vscode/devferry-0.1.0.vsix`; install via **Extensions → Install from VSIX…** in desktop VS Code. See [P3 VS Code verification](docs/verification/03-vscode.md) for the install, configuration and repeatable IDE acceptance tests.
+
+## Development (P4)
+
+Run `pnpm -r build`, `pnpm --filter @assistant/core bundle:stdio`, then run `./gradlew buildPlugin` in `extensions/jetbrains` with JDK 21. See [P4 JetBrains verification](docs/verification/04-jetbrains.md) for the installation, Node 22 setup, private stdio contract and real IDE tests.

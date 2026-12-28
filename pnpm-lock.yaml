@@ -54,6 +54,10 @@ importers:
       undici:
         specifier: 7.30.5
         version: 7.30.5
+    devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
 
   packages/protocol: {}
 
