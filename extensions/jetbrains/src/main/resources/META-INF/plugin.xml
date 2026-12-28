@@ -2,10 +2,11 @@
     <id>io.github.smartdengc.devferry</id>
     <name>DevFerry</name>
     <vendor>SmartDengC</vendor>
-    <description>P0: verify the local JCEF and Node bridge only.</description>
+    <description>Local-first AI Chat with user-configured OpenAI and Anthropic-compatible models. P4 developer preview: select a local Node.js 22 executable in the DevFerry tool window.</description>
     <depends>com.intellij.modules.platform</depends>
     <extensions defaultExtensionNs="com.intellij">
         <postStartupActivity implementation="io.github.smartdengc.devferry.SmokeStartupActivity"/>
+        <toolWindow id="DevFerry" anchor="right" factoryClass="io.github.smartdengc.devferry.ChatToolWindowFactory"/>
         <toolWindow id="DevFerry Smoke" anchor="right" factoryClass="io.github.smartdengc.devferry.SmokeToolWindowFactory"/>
     </extensions>
 </idea-plugin>

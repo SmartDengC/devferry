@@ -9,10 +9,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:stdio": "node scripts/test-stdio.cjs",
-    "demo:mock": "node scripts/mock-chat.cjs"
+    "demo:mock": "node scripts/mock-chat.cjs",
+    "bundle:stdio": "esbuild src/stdio.ts --bundle --platform=node --target=node22 --format=cjs --legal-comments=eof --outfile=dist/stdio.cjs"
   },
   "dependencies": {
     "@assistant/protocol": "workspace:*",
     "undici": "7.30.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }
