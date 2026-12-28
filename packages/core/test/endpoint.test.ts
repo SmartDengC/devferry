@@ -10,6 +10,8 @@ describe("provider profiles", () => {
     ["https://example.test", "openai-chat", "https://example.test/v1/chat/completions"],
     ["https://example.test/v1/", "openai-chat", "https://example.test/v1/chat/completions"],
     ["https://example.test/api/v1", "anthropic-messages", "https://example.test/api/v1/messages"],
+    ["http://gateway.example:15000/api/v1/", "openai-chat", "http://gateway.example:15000/api/v1/chat/completions"],
+    ["http://192.168.1.1", "anthropic-messages", "http://192.168.1.1/v1/messages"],
     ["http://127.0.0.1:8080", "openai-chat", "http://127.0.0.1:8080/v1/chat/completions"],
     ["http://[::1]:8080/v1", "anthropic-messages", "http://[::1]:8080/v1/messages"],
   ])("normalizes %s without duplicate v1", (base, protocol, expected) => {
@@ -17,7 +19,7 @@ describe("provider profiles", () => {
   });
   it.each(["https://example.test?x=1","https://example.test#fragment","https://user:key@example.test",
     "https://example.test/v1/chat/completions","https://example.test/v1/messages/",
-    "http://192.168.1.1","http://example.test","ftp://example.test","https://example.test/v1?"])("rejects invalid root %s", base => {
+    "http://user:key@example.test","ftp://example.test","https://example.test/v1?"])("rejects invalid root %s", base => {
     expect(() => validateProfile(profile(base))).toThrow();
   });
   it("uses defaults and excludes any Key from public profile", () => {

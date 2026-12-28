@@ -44,5 +44,12 @@ class HistoryStore(root:Path,projectKey:String){
         val value=session(s);val all=read();write(listOf(value)+all.filter{it["id"]!=value["id"]});return value
     }
     @Synchronized fun create()=save(json("id" to uuid(),"title" to "新会话","messages" to JsonArray()))
+    @Synchronized fun rename(sid:String,title:String):JsonObject{
+        val all=read();val index=all.indexOfFirst{it["id"].asString==sid};require(index>=0)
+        val updated=all[index].deepCopy().apply{addProperty("title",title)}
+        val validated=session(updated)
+        write(all.mapIndexed{i,s->if(i==index)validated else s})
+        return json("id" to validated["id"],"title" to validated["title"])
+    }
     @Synchronized fun delete(sid:String){val all=read();require(all.any{it["id"].asString==sid});write(all.filter{it["id"].asString!=sid})}
 }

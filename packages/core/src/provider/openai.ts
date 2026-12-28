@@ -26,7 +26,7 @@ async function* parseOpenAI(events:AsyncIterable<SseEvent>):AsyncIterable<Payloa
 }
 
 export const openaiAdapter = makeAdapter("openai-chat", request=>({
-  headers:{"content-type":"application/json",accept:"text/event-stream",authorization:`Bearer ${request.apiKey}`},
+  headers:{"content-type":"application/json",accept:"text/event-stream",...(request.apiKey?{authorization:`Bearer ${request.apiKey}`}:{})},
   body: JSON.stringify({
     model:request.profile.modelId, messages:[
       ...(request.system!==undefined?[{role:"system",content:request.system}]:[]),

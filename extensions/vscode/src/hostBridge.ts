@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {ChatController,buildMessages,regenerateHistory} from "@assistant/core";
 import {parseEnvelope,type ChatEvent,type SelectionContext,type RequestEnvelope,type ResponseEnvelope,type SessionSnapshot} from "@assistant/protocol";
-import {HistoryStore,ProfileStore,HistoryDamagedError,validId,MAX_SESSION} from "./storage";
+import {HistoryStore,ProfileStore,HistoryDamagedError,InsecureProviderError,validId,MAX_SESSION} from "./storage";
 
 function fields(input:unknown,allowed:string[]):Record<string,unknown>{
   if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!allowed.includes(k)))throw Error("Invalid payload");
@@ -53,7 +53,12 @@ export class HostBridge {
         result=await this.testConnection(configured);
       }else result=await this.serial(()=>this.dispatch(request));
       return {version:1,id:request.id,ok:true,result};
-    }catch(error){return {version:1,id:replyId,ok:false,error:error instanceof HistoryDamagedError?"HISTORY_DAMAGED":"Host rejected request"};}
+    }catch(error){
+      let code="Host rejected request";
+      if(error instanceof HistoryDamagedError)code="HISTORY_DAMAGED";
+      else if(error instanceof InsecureProviderError)code="KEY_REQUIRES_HTTPS";
+      return {version:1,id:replyId,ok:false,error:code};
+    }
   }
   private async dispatch(request:RequestEnvelope):Promise<unknown>{
     if(this.disposed)throw Error("Host closed");
@@ -65,6 +70,12 @@ export class HostBridge {
       case "chat.list":fields(payload,[]);return this.history.list();
       case "chat.new":fields(payload,[]);return this.history.create();
       case "chat.load":{const p=fields(payload,["sessionId"]);return this.history.load(id(p.sessionId));}
+      case "chat.rename":{
+        const p=fields(payload,["sessionId","title"]),sessionId=id(p.sessionId);
+        const summary=await this.history.rename(sessionId,string(p.title,100));
+        const run=this.active.get(sessionId);if(run)run.session.title=summary.title;
+        return summary;
+      }
       case "chat.delete":{const p=fields(payload,["sessionId"]);const s=id(p.sessionId);if(this.active.has(s))throw Error("Active session");await this.history.delete(s);return {ok:true};}
       case "chat.start":return this.begin(fields(payload,["sessionId","requestId","profileId","userMessageId","prompt","selection"]),false);
       case "chat.regenerate":return this.begin(fields(payload,["sessionId","requestId","profileId"]),true);
@@ -98,7 +109,7 @@ export class HostBridge {
         context=selection(p.selection);
         if(!this.preview||JSON.stringify(context)!==JSON.stringify(this.preview))throw Error("Selection was not previewed");
       }
-      if(!session.messages.length)session.title=prompt.trim().slice(0,40);
+      if(!session.messages.length&&session.title==="新会话")session.title=prompt.trim().slice(0,40);
       session.messages=buildMessages(session.messages,prompt,context);
       session.messages.at(-1)!.id=userMessageId;
     }

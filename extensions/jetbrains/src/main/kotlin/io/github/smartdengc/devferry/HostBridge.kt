@@ -7,7 +7,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Same public UI contract as VS Code. All IO runs off EDT; only approved operations. */
 class HostBridge(
     private val profiles:ProfileStore,private val history:HistoryStore,private val core:CoreProcess,
-    private val selection:()->JsonObject?,private val clipboard:(String)->Unit,private val emit:(JsonObject)->Unit
+    private val selection:()->JsonObject?,private val clipboard:(String)->Unit,private val emit:(JsonObject)->Unit,
+    private val shortcutSelection:()->JsonObject?={null}
 ):AutoCloseable{
     private data class Run(val requestId:String,val session:JsonObject,var answer:String="",var ended:Boolean=false)
     private val executor=Executors.newSingleThreadExecutor{r->Thread(r,"DevFerry-host").apply{isDaemon=true}}
@@ -27,7 +28,12 @@ class HostBridge(
                 val result=dispatch(text(m["method"]),m["payload"]?:JsonObject())
                 json("version" to 1,"id" to replyId,"ok" to true,"result" to result)
             }catch(e:Exception){
-                json("version" to 1,"id" to replyId,"ok" to false,"error" to if(e is DamagedHistory)"HISTORY_DAMAGED" else "Host rejected request")
+                val code=when(e){
+                    is DamagedHistory->"HISTORY_DAMAGED"
+                    is InsecureProviderException->"KEY_REQUIRES_HTTPS"
+                    else->"Host rejected request"
+                }
+                json("version" to 1,"id" to replyId,"ok" to false,"error" to code)
             }
         },executor)
     }
@@ -39,6 +45,10 @@ class HostBridge(
         "chat.list"->{fields(payload);history.list()}
         "chat.new"->{fields(payload);history.create()}
         "chat.load"->{val p=fields(payload,"sessionId");history.load(id(p["sessionId"]))}
+        "chat.rename"->{
+            val p=fields(payload,"sessionId","title");val sid=id(p["sessionId"]);val title=text(p["title"],100).trim()
+            history.rename(sid,title).also{active[sid]?.session?.addProperty("title",title)}
+        }
         "chat.delete"->{val p=fields(payload,"sessionId");val sid=id(p["sessionId"]);require(!active.containsKey(sid));history.delete(sid);json("ok" to true)}
         "chat.start"->begin(fields(payload,"requestId","sessionId","profileId","userMessageId","prompt","selection"),false)
         "chat.regenerate"->begin(fields(payload,"requestId","sessionId","profileId"),true)
@@ -46,7 +56,15 @@ class HostBridge(
             val p=fields(payload,"requestId","sessionId");val sid=id(p["sessionId"]);val rid=id(p["requestId"])
             require(active[sid]?.requestId==rid);core.cancel(rid,sid);json("ok" to true)
         }
-        "context.getSelection"->{fields(payload);preview=selection()?.let{validSelection(it)};preview}
+        "context.getSelection"->{
+            val p=fields(payload,"source")
+            if(p.has("source")){
+                require(text(p["source"])=="shortcut")
+                shortcutSelection()?.let{validSelection(it).also{captured->preview=captured}}
+            }else{
+                preview=selection()?.let{validSelection(it)};preview
+            }
+        }
         "clipboard.copy"->{val p=fields(payload,"text");clipboard(text(p["text"],512*1024));json("ok" to true)}
         else->error("Unknown host method")
     }
@@ -67,7 +85,7 @@ class HostBridge(
                 val desc=json("path" to chosen["path"]).apply{if(chosen.has("language"))add("language",chosen["language"])}
                 content="Selected code ${desc}:\n${chosen["text"].asString}\n\nUser question:\n$prompt"
             }
-            if(messages.size()==0)session.addProperty("title",prompt.trim().take(40))
+            if(messages.size()==0&&session["title"].asString=="新会话")session.addProperty("title",prompt.trim().take(40))
             messages.add(json("id" to uid,"role" to "user","content" to content))
         }
         remember(requests,rid);require(!closed.get());history.save(session);preview=null

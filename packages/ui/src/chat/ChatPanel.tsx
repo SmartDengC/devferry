@@ -1,10 +1,12 @@
-import { useEffect,useReducer,useRef,useState,type FormEvent } from "react";
+import { useEffect,useLayoutEffect,useReducer,useRef,useState,type FormEvent,type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ChatStartPayload,ChatRegeneratePayload,PublicProviderProfile,SelectionContext,SessionSummary } from "@assistant/protocol";
 import { newId,type UiBridge } from "../bridge/client";
 import { publicProfiles,sessionList,sessionSnapshot } from "../bridge/publicViews";
 import { chatReducer,emptyChat } from "./state";
 import { ProviderForm } from "../settings/ProviderForm";
 import { MarkdownMessage } from "../components/MarkdownMessage";
+
+const followDistancePx=8;
 
 export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const [state,dispatch]=useReducer(chatReducer,emptyChat);
@@ -17,11 +19,25 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const [notice,setNotice]=useState("");
   const [prompt,setPrompt]=useState("");
   const [selection,setSelection]=useState<SelectionContext>();
-  const [confirmDelete,setConfirmDelete]=useState(false);
+  const [shortcutPending,setShortcutPending]=useState(false);
+  const [deleteTargetId,setDeleteTargetId]=useState<string|null>(null);
+  const [replyMenu,setReplyMenu]=useState<{x:number;y:number;text:string}|null>(null);
+  const [renamingId,setRenamingId]=useState<string|null>(null);
+  const [renameDraft,setRenameDraft]=useState("");
+  const [theme,setTheme]=useState<"light"|"dark">(()=>
+    typeof window!=="undefined"&&window.matchMedia?.("(prefers-color-scheme: dark)")?.matches?"dark":"light"
+  );
   const [stopping,setStopping]=useState(false);
-  const end=useRef<HTMLDivElement>(null);
+  const messageLog=useRef<HTMLDivElement>(null);
+  const replyActions=useRef<HTMLFieldSetElement>(null);
+  const followLatest=useRef(true);
+  const messageInput=useRef<HTMLTextAreaElement>(null);
+  const renameInput=useRef<HTMLInputElement>(null);
+  const renameCanceled=useRef(false);
   const startLock=useRef(false);
   const selected=profiles.find(p=>p.id===selectedId);
+  const blocked=selected?.hasKey&&/^http:/i.test(selected.baseUrl);
+  const canSend=Boolean(selected&&!blocked);
   const active=state.turn?.phase==="streaming";
 
   useEffect(()=>{
@@ -47,12 +63,111 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     return()=>{alive=false;detach();};
   },[bridge]);
 
-  useEffect(()=>{end.current?.scrollIntoView?.({block:"end"});},[state.messages.length,state.turn?.text,state.turn?.phase]);
+  useLayoutEffect(()=>{followLatest.current=true;},[state.sessionId]);
+  useLayoutEffect(()=>{
+    const log=messageLog.current;
+    if(log&&followLatest.current)log.scrollTop=Math.max(0,log.scrollHeight-log.clientHeight);
+  },[settings,state.sessionId,state.messages.length,state.turn?.text,state.turn?.phase]);
+  useEffect(()=>{
+    const onSelection=()=>setShortcutPending(true);
+    window.addEventListener("devferry:editor-selection",onSelection);
+    return()=>window.removeEventListener("devferry:editor-selection",onSelection);
+  },[]);
+  useEffect(()=>{
+    if(!shortcutPending||loading)return;
+    setShortcutPending(false);
+    void bridge.request<SelectionContext|null>("context.getSelection",{source:"shortcut"}).then(value=>{
+      if(!value?.text||typeof value.path!=="string")return;
+      setSelection(value);setSettings(false);setNotice("");
+    }).catch(()=>setNotice("获取选区失败。"));
+  },[bridge,loading,shortcutPending]);
+  useEffect(()=>{
+    document.documentElement.dataset.theme=theme;
+  },[theme]);
+  useEffect(()=>{
+    const onTheme=(event:Event)=>{
+      const next=(event as CustomEvent<string>).detail;
+      if(next==="dark"||next==="light")setTheme(next);
+    };
+    window.addEventListener("devferry:theme",onTheme);
+    return()=>window.removeEventListener("devferry:theme",onTheme);
+  },[]);
+  function selectedReplyText():string{
+    const log=messageLog.current,sel=window.getSelection?.();
+    if(!log||!sel||sel.isCollapsed||!sel.rangeCount)return "";
+    const text=sel.toString().trim();
+    if(!text)return "";
+    const anchorEl=sel.anchorNode instanceof Element?sel.anchorNode:sel.anchorNode?.parentElement;
+    const focusEl=sel.focusNode instanceof Element?sel.focusNode:sel.focusNode?.parentElement;
+    if(!anchorEl||!focusEl||!log.contains(anchorEl)||!log.contains(focusEl))return "";
+    if(!anchorEl.closest(".message-bubble")&&!focusEl.closest(".message-bubble"))return "";
+    return text;
+  }
+  function quoteIntoPrompt(text:string){
+    const trimmed=text.trim();
+    if(!trimmed)return;
+    const quoted=trimmed.split("\n").map(line=>`> ${line}`).join("\n");
+    setPrompt(old=>old.trim()?`${old.trimEnd()}\n\n${quoted}\n\n`:`${quoted}\n\n`);
+    setReplyMenu(null);
+    window.getSelection?.()?.removeAllRanges();
+    messageInput.current?.focus();
+  }
+  function openReplyActions(x:number,y:number){
+    const text=selectedReplyText();
+    if(!text)return false;
+    setReplyMenu({x:Math.min(x,Math.max(8,window.innerWidth-196)),y:Math.min(y,Math.max(8,window.innerHeight-92)),text});
+    return true;
+  }
+  function closeReplyActions(event:ReactKeyboardEvent<HTMLButtonElement>){
+    if(event.key!=="Escape")return;
+    event.preventDefault();
+    messageLog.current?.focus({preventScroll:true});
+    setReplyMenu(null);
+  }
+  useEffect(()=>{
+    const onKeyDown=(e:KeyboardEvent)=>{
+      const log=messageLog.current;
+      if((e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10"))&&log&&document.activeElement===log){
+        const {left,top}=log.getBoundingClientRect();
+        if(openReplyActions(left+8,top+8))e.preventDefault();
+        return;
+      }
+      if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="l"){
+        const text=selectedReplyText();
+        if(!text)return;
+        e.preventDefault();
+        quoteIntoPrompt(text);
+      }
+    };
+    window.addEventListener("keydown",onKeyDown);
+    return()=>window.removeEventListener("keydown",onKeyDown);
+  },[]);
+  useEffect(()=>{
+    if(!replyMenu)return;
+    replyActions.current?.querySelector("button")?.focus({preventScroll:true});
+    const close=()=>setReplyMenu(null);
+    const outside=(e:PointerEvent)=>{
+      if(e.target instanceof Node&&!replyActions.current?.contains(e.target))close();
+    };
+    window.addEventListener("pointerdown",outside);
+    window.addEventListener("blur",close);
+    return()=>{window.removeEventListener("pointerdown",outside);window.removeEventListener("blur",close);};
+  },[replyMenu]);
+  useEffect(()=>{
+    if(renamingId){
+      renameCanceled.current=false;
+      renameInput.current?.focus();
+      renameInput.current?.select();
+    }
+  },[renamingId]);
+  useEffect(()=>{
+    if(selection&&!settings&&!loading&&!active)messageInput.current?.focus();
+  },[selection,settings,loading,active]);
   const copy=(value:string)=>bridge.request("clipboard.copy",{text:value});
 
   async function loadSession(id?:string){
     if(active||loading)return;
-    setLoading(true);setNotice("");setConfirmDelete(false);
+    setLoading(true);setNotice("");setDeleteTargetId(null);
     try{
       const session=sessionSnapshot(id?await bridge.request("chat.load",{sessionId:id}):await bridge.request("chat.new",{}));
       dispatch({type:"load",session});setPrompt("");setSelection(undefined);
@@ -60,21 +175,25 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     }catch{setNotice("会话加载失败。");}finally{setLoading(false);}
   }
 
-  async function deleteSession(){
-    if(active||loading||!state.sessionId)return;
-    setLoading(true);setConfirmDelete(false);
+  async function deleteSession(targetId=deleteTargetId??state.sessionId){
+    if(active||loading||!targetId)return;
+    setLoading(true);setDeleteTargetId(null);
     try{
-      await bridge.request("chat.delete",{sessionId:state.sessionId});
+      await bridge.request("chat.delete",{sessionId:targetId});
       let list=sessionList(await bridge.request("chat.list",{}));
-      const next=sessionSnapshot(list.length?await bridge.request("chat.load",{sessionId:list[0].id}):await bridge.request("chat.new",{}));
-      if(!list.length)list=[{id:next.id,title:next.title}];
-      setSessions(list);dispatch({type:"load",session:next});setPrompt("");setSelection(undefined);setNotice("");
+      if(targetId===state.sessionId){
+        const next=sessionSnapshot(list.length?await bridge.request("chat.load",{sessionId:list[0].id}):await bridge.request("chat.new",{}));
+        if(!list.length)list=[{id:next.id,title:next.title}];
+        dispatch({type:"load",session:next});setPrompt("");setSelection(undefined);
+      }
+      setSessions(list);setNotice("");
     }catch{setNotice("删除会话失败。");}finally{setLoading(false);}
   }
 
   async function send(regenerate=false){
-    if(startLock.current||active||loading||!state.sessionId||!selected?.hasKey||(!regenerate&&!prompt.trim()))return;
+    if(startLock.current||active||loading||!state.sessionId||!selected||!canSend||(!regenerate&&!prompt.trim()))return;
     if(regenerate&&!state.messages.length)return;
+    followLatest.current=true;
     startLock.current=true;setStopping(false);setNotice("");
     const requestId=newId(),sessionId=state.sessionId;
     try{
@@ -86,7 +205,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
         const userMessageId=newId(),question=prompt.trim(),context=selection;
         const payload:ChatStartPayload={requestId,sessionId,profileId:selected.id,userMessageId,prompt:question,...(context?{selection:context}:{})};
         dispatch({type:"start",requestId,prompt:question,userId:userMessageId});
-        if(!state.messages.length)setSessions(old=>old.map(s=>s.id===sessionId?{...s,title:question.slice(0,40)}:s));
+        if(!state.messages.length&&state.title===emptyChat.title)setSessions(old=>old.map(s=>s.id===sessionId?{...s,title:question.slice(0,40)}:s));
         setPrompt("");setSelection(undefined);
         await bridge.request("chat.start",payload);
       }
@@ -115,6 +234,33 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
       if(value?.text&&typeof value.path==="string")setSelection(value);else setNotice("当前没有选中的代码。");
     }catch{setNotice("获取选区失败。");}
   }
+  function beginRename(session:SessionSummary){
+    if(active||loading)return;
+    renameCanceled.current=false;
+    setRenamingId(session.id);
+    setRenameDraft(session.title);
+    setNotice("");
+  }
+  function cancelRename(){
+    renameCanceled.current=true;
+    setRenamingId(null);
+    setRenameDraft("");
+  }
+  async function commitRename(session:SessionSummary){
+    if(renameCanceled.current)return;
+    renameCanceled.current=true;
+    const next=renameDraft.trim();
+    setRenamingId(null);
+    setRenameDraft("");
+    if(!next||next===session.title)return;
+    try{
+      await bridge.request("chat.rename",{sessionId:session.id,title:next});
+      setSessions(old=>old.map(s=>s.id===session.id?{...s,title:next}:s));
+      dispatch({type:"rename",sessionId:session.id,title:next});
+    }catch{
+      setNotice("重命名会话失败。");
+    }
+  }
   function onSaved(profile:PublicProviderProfile){
     setProfiles(old=>old.some(p=>p.id===profile.id)?old.map(p=>p.id===profile.id?profile:p):[...old,profile]);setSelectedId(profile.id);
   }
@@ -124,53 +270,101 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   }
 
   const turn=state.turn;
+  const showHistory=historyOpen&&!settings;
   return <div className="app-shell">
     <header className="app-header">
-      <div className="brand"><div className="brand-mark" aria-hidden="true"><span>DF</span></div><div><strong>DevFerry</strong><div className="brand-subtitle">Your IDE. Your models.</div></div></div>
+      <div className="brand"><div className="brand-mark" aria-hidden="true"><span>DF</span></div><strong>DevFerry</strong></div>
       <div className="header-actions">
         {mock&&<span className="badge mock">MOCK · 未调用模型</span>}
-        <button className="quiet" type="button" onClick={()=>setHistoryOpen(v=>!v)} aria-expanded={historyOpen}>会话列表</button>
+        <button className="quiet icon-btn" type="button" onClick={()=>setTheme(t=>t==="dark"?"light":"dark")} aria-label={theme==="dark"?"切换亮色主题":"切换暗色主题"} title={theme==="dark"?"切换亮色主题":"切换暗色主题"}>{theme==="dark"?"☀ 浅色":"☾ 深色"}</button>
+        {!settings&&<button className="quiet" type="button" onClick={()=>setHistoryOpen(v=>!v)} aria-expanded={historyOpen}>会话列表</button>}
         <button type="button" disabled={active||loading} onClick={()=>setSettings(v=>!v)}>供应商设置</button>
       </div>
     </header>
-    <div className={"workspace"+(!historyOpen?" history-hidden":"")}>
-      {historyOpen&&<aside className="history" aria-label="历史会话">
+    <div className={"workspace"+(!showHistory?" history-hidden":"")}>
+      {showHistory&&<aside className="history" aria-label="历史会话">
         <div className="side-heading"><span className="eyebrow">SESSIONS</span><button className="primary compact" disabled={active||loading} onClick={()=>void loadSession()} aria-label="新建会话">＋ 新建会话</button></div>
-        <nav className="session-list">{sessions.map(s=><button key={s.id} className={"session-item"+(s.id===state.sessionId?" selected":"")} aria-current={s.id===state.sessionId?"true":undefined} disabled={active||loading} onClick={()=>void loadSession(s.id)}><span className="session-dot" aria-hidden="true"></span><span>{s.title}</span></button>)}</nav>
-        <div className="history-footer"><button className="quiet danger" type="button" disabled={!state.sessionId||active||loading} onClick={()=>setConfirmDelete(true)}>删除当前会话</button></div>
+        <nav className="session-list">{sessions.map(s=>{
+          const current=s.id===state.sessionId;
+          const editing=renamingId===s.id;
+          return <div key={s.id} className={"session-entry"+(current?" selected":"")+(editing?" editing":"")}>
+            {editing?
+              <input ref={renameInput} className="session-rename-input" type="text" maxLength={100} value={renameDraft}
+                aria-label="编辑会话名称"
+                onChange={e=>setRenameDraft(e.target.value)}
+                onBlur={()=>void commitRename(s)}
+                onKeyDown={e=>{
+                  if(e.key==="Escape"){e.preventDefault();cancelRename();return;}
+                  if(e.key==="Enter"&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void commitRename(s);}
+                }}/>:
+              <>
+                <button className={"session-item"+(current?" selected":"")} aria-current={current?"true":undefined} disabled={active||loading}
+                  onClick={()=>void loadSession(s.id)} onDoubleClick={()=>beginRename(s)} title="双击重命名">
+                  <span className="session-dot" aria-hidden="true"></span><span>{s.title}</span>
+                </button>
+                <button className="session-action session-rename" type="button" disabled={active||loading} aria-label={`重命名会话 ${s.title}`} title="重命名会话" onClick={()=>beginRename(s)}>✎</button>
+                <button className="session-action session-delete" type="button" disabled={active||loading} aria-label={current?"删除当前会话":`删除会话 ${s.title}`} title="删除会话" onClick={()=>setDeleteTargetId(s.id)}>×</button>
+              </>}
+          </div>;
+        })}</nav>
       </aside>}
       <main className="main-panel">
         {settings?<ProviderForm profiles={profiles} selectedId={selectedId} bridge={bridge} onSaved={onSaved} onDeleted={onDeleted} onBack={()=>setSettings(false)}/>:
         <>
-          <section className="chat-top"><div className="chat-title"><div className="eyebrow">CHAT / V0.1</div><h1>{state.title}</h1></div><label className="model-select"><span>模型</span><select aria-label="模型" value={selectedId} disabled={active||loading} onChange={e=>setSelectedId(e.target.value)}>{profiles.length?profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.modelId}</option>):<option value="">尚未配置供应商</option>}</select></label></section>
-          <div className="message-log" role="log" aria-label="对话消息" aria-live="polite">
+          <section className="chat-top"><div className="chat-title"><h1>{state.title}</h1></div>
+            <label className="model-select"><span>模型</span><select aria-label="模型" value={selectedId} disabled={active||loading} onChange={e=>setSelectedId(e.target.value)}>{profiles.length?profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.modelId}</option>):<option value="">尚未配置供应商</option>}</select></label>
+            <button className="quiet compact" type="button" aria-controls="chat-message-log" onClick={()=>messageLog.current?.focus({preventScroll:true})}>浏览对话</button>
+          </section>
+          <div id="chat-message-log" ref={messageLog} className="message-log" role="log" aria-label="对话消息" aria-live="polite" tabIndex={-1}
+            onContextMenu={e=>{
+              if(openReplyActions(e.clientX,e.clientY))e.preventDefault();
+            }}
+            onScroll={e=>{
+            if(replyMenu)setReplyMenu(null);
+            const {scrollHeight,scrollTop,clientHeight}=e.currentTarget;
+            followLatest.current=scrollHeight-scrollTop-clientHeight<=followDistancePx;
+          }}>
             {!state.messages.length&&!turn&&<div className="empty"><div className="empty-icon" aria-hidden="true">✳</div><h2>从你的模型开始对话</h2><p>{mock?"这里是 Mock 演示环境，无真实请求。":"选择一个供应商，然后输入问题。"}</p><div className="tip">可手动添加编辑器选中的代码，发送前可以预览和移除。</div></div>}
             {state.messages.map(message=><article key={message.id} className={"message "+message.role}><div className="message-label">{message.role==="user"?"YOU":"DEVFERRY"}</div><div className="message-bubble">{message.role==="assistant"?<MarkdownMessage text={message.content} onCopy={copy}/>:<div className="user-text">{message.content}</div>}</div></article>)}
             {turn&&turn.phase!=="done"&&(turn.text||turn.phase==="streaming")&&<article className="message assistant"><div className="message-label">DEVFERRY <span className="stream-dot" aria-hidden="true"></span></div><div className="message-bubble">{turn.text?<MarkdownMessage text={turn.text} onCopy={copy}/>:<span className="muted-text">正在等待模型响应…</span>}</div></article>}
-            <div ref={end}/>
           </div>
           <div className="composer-area">
             <div className="turn-status" role="status">{active?<span className="running">正在生成</span>:turn?.phase==="done"?<span className="success-text">生成完成</span>:turn?.phase==="canceled"?<span>已停止</span>:turn?.phase==="error"?<span className="error-text">{turn.error}</span>:loading?<span>加载中</span>:<span>准备就绪</span>}
               {turn?.reason==="length"&&<span className="badge">输出已截断</span>}
               {(turn?.inputTokens!==undefined||turn?.outputTokens!==undefined)&&<span className="muted-text">输入 {turn.inputTokens??"—"} · 输出 {turn.outputTokens??"—"} token</span>}
             </div>
-            {selection&&<div className="selection-card"><div><strong>{selection.path}</strong><button type="button" className="quiet" onClick={()=>setSelection(undefined)} aria-label="移除选中代码">移除选中代码</button></div><pre>{selection.text}</pre></div>}
+            {selection&&<div className="selection-card"><div><strong title={selection.path}>{selection.path}</strong><button type="button" className="quiet" onClick={()=>setSelection(undefined)} aria-label="移除选中代码">移除选中代码</button></div><pre>{selection.text}</pre></div>}
             <form className="composer" onSubmit={(e:FormEvent)=>{e.preventDefault();void send();}}>
               <label className="sr-only" htmlFor="message-input">消息</label>
-              <textarea id="message-input" rows={3} value={prompt} disabled={active||loading} onChange={e=>setPrompt(e.target.value)} placeholder="输入你的问题…"/>
+              <textarea ref={messageInput} id="message-input" rows={3} value={prompt} disabled={active||loading} onChange={e=>setPrompt(e.target.value)} placeholder="输入你的问题…" aria-describedby="message-shortcuts" onKeyDown={e=>{
+                if(e.key!=="Enter"||e.shiftKey||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return;
+                e.preventDefault();
+                if(!e.repeat)void send();
+              }}/>
               <div className="composer-toolbar"><button type="button" disabled={active||loading} onClick={()=>void addSelection()}>添加选中代码</button>
-                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={loading||!selected?.hasKey} onClick={()=>void send(true)}>重新生成</button>}
-                  {active?<button className="stop" type="button" disabled={stopping} onClick={()=>void stop()}>停止生成</button>:<button className="primary" type="submit" disabled={!prompt.trim()||loading||!selected?.hasKey}>发送</button>}
+                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={loading||!canSend} onClick={()=>void send(true)}>重新生成</button>}
+                  {active?<button className="stop" type="button" disabled={stopping} onClick={()=>void stop()}>停止生成</button>:<button className="primary" type="submit" disabled={!prompt.trim()||loading||!canSend}>发送</button>}
                 </div>
               </div>
             </form>
-            {!selected?.hasKey&&!loading&&<div className="notice">请先配置供应商密钥。</div>}
+            {!selected&&!loading&&<div className="notice">请先配置供应商。</div>}
+            {blocked&&<div className="notice">配置了 API Key 的供应商必须使用 HTTPS。</div>}
             {notice&&<div className="notice" role="alert">{notice}</div>}
-            <div className="composer-footnote">{mock?"Mock 模式：输入仅存内存，密钥不持久化、不发送到网络。":"仅发送你确认的消息与选区。"}</div>
+            <div className="composer-footnote" id="message-shortcuts">Enter 发送 · Shift+Enter 换行</div>
+            {mock&&<div className="composer-footnote">Mock 模式：输入仅存内存，密钥不持久化、不发送到网络。</div>}
           </div>
         </>}
       </main>
     </div>
-    {confirmDelete&&<div className="modal-backdrop"><section role="alertdialog" aria-label="确认删除会话" className="modal"><h2>删除当前会话？</h2><p>将移除本地会话中的全部消息。</p><div><button type="button" onClick={()=>setConfirmDelete(false)}>取消</button><button className="danger" type="button" onClick={()=>void deleteSession()}>确认删除</button></div></section></div>}
+    {replyMenu&&<fieldset ref={replyActions} className="context-menu" style={{left:replyMenu.x,top:replyMenu.y}}
+      onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setReplyMenu(null);}}>
+      <legend className="sr-only">选中内容操作</legend>
+      <button type="button" className="context-menu-item" onClick={()=>quoteIntoPrompt(replyMenu.text)} onKeyDown={closeReplyActions}><span>引用到提问</span><span className="shortcut-hint">{navigator.platform.includes("Mac")?"⌘L":"Ctrl+L"}</span></button>
+      <button type="button" className="context-menu-item" onKeyDown={closeReplyActions} onClick={()=>{
+        void copy(replyMenu.text).catch(()=>setNotice("复制失败。"));
+        messageLog.current?.focus({preventScroll:true});setReplyMenu(null);
+      }}>复制</button>
+    </fieldset>}
+    {deleteTargetId&&<div className="modal-backdrop"><section role="alertdialog" aria-label="确认删除会话" className="modal"><h2>{deleteTargetId===state.sessionId?"删除当前会话？":"删除该会话？"}</h2><p>将移除本地会话中的全部消息。</p><div><button type="button" onClick={()=>setDeleteTargetId(null)}>取消</button><button className="danger" type="button" onClick={()=>void deleteSession(deleteTargetId)}>确认删除</button></div></section></div>}
   </div>;
 }

@@ -59,18 +59,18 @@ async function connect(port){
       await click("供应商设置");
       const provider=async(name,protocol)=>{
         await fill("供应商名称",name);await fill("协议",protocol);await fill("Base URL",url);await fill("Model ID","fixture");
-        await fill("API Key","idea-synthetic-key");await click("保存供应商");await visible("供应商已保存");
+        await click("保存供应商");await visible("供应商已保存");
         assert.equal(await evaluate("document.querySelector('input[type=password]').value"),"");
       };
       await provider("IDEA OpenAI","openai-chat");await click("测试连接");await visible("连接测试通过。");
-      assert.equal(requests[0].headers.authorization,"Bearer idea-synthetic-key");
+      assert.equal(requests[0].headers.authorization,undefined);
       await click("＋ 新增供应商");await provider("IDEA Anthropic","anthropic-messages");await click("返回聊天");
       await model("IDEA OpenAI");await click("添加选中代码");await visible("example.kt");
       assert.ok(await has("val example = 42"));await click("移除选中代码");
       await fill("消息","first IDEA question");await click("发送");await done();assert.equal(requests[1].body.messages[0].content,"first IDEA question");
       await click("添加选中代码");await visible("example.kt");await model("IDEA Anthropic");
       await fill("消息","selected IDEA question");await click("发送");await done();
-      assert.ok(requests[2].body.messages.at(-1).content.includes("val example = 42"));assert.equal(requests[2].headers["x-api-key"],"idea-synthetic-key");
+      assert.ok(requests[2].body.messages.at(-1).content.includes("val example = 42"));assert.equal(requests[2].headers["x-api-key"],undefined);
       slow=true;await model("IDEA OpenAI");await fill("消息","cancel IDEA");await click("发送");await wait(()=>requests.length>=4,"slow request");
       await click("停止生成");await visible("已停止");slow=false;await click("重新生成");await done();
       assert.equal(requests[4].body.messages.filter(m=>m.content==="cancel IDEA").length,1);
@@ -85,27 +85,32 @@ async function connect(port){
         }
         proxy=await loopbackProxy(server.address().port);
         await click("供应商设置");await click("IDEA OpenAI");await fill("代理模式","explicit");await fill("HTTP 代理 URL",proxy.url);
-        await fill("API Key","idea-synthetic-key");await click("保存供应商");await visible("供应商已保存");
+        await click("保存供应商");await visible("供应商已保存");
         await click("测试连接");await visible("连接测试通过。");assert.ok(proxy.count()>0);
         await proxy.close();await click("返回聊天");await model("IDEA OpenAI");
         await fill("消息","proxy offline");await click("发送");await wait(()=>evaluate("document.querySelector('.turn-status')?.innerText.includes('网络连接失败')"),"proxy unavailable");
         assert.equal(await has("P5 late canceled response"),false);
-        // Restore a working direct provider for the restart/PasswordSafe test.
-        await click("供应商设置");await click("IDEA OpenAI");await fill("代理模式","direct");await fill("API Key","idea-synthetic-key");
+        // Restore a working direct provider for the restart test.
+        await click("供应商设置");await click("IDEA OpenAI");await fill("代理模式","direct");
         await click("保存供应商");await visible("供应商已保存");await click("返回聊天");
         await click("＋ 新建会话");await visible("从你的模型开始对话");
         await fill("消息","remove P5 session");await click("发送");await done();
         await click("删除当前会话");await click("确认删除");await visible("first IDEA question");await wait(async()=>!(await has("remove P5 session")),"deleted session absent");
         console.log("PASS: IDEA release matrix, both protocols Chinese/multi-turn, 401/429/EOF, explicit proxy & failure, session deletion");
       }
-      console.log("PASS: actual IDEA JCEF React UI / native PasswordSafe / Node Core: both protocols, explicit selection/remove, cancel, regenerate");
+      await click("供应商设置");await click("＋ 新增供应商");
+      await fill("供应商名称","IDEA HTTPS key");await fill("Base URL","https://example.test/v1");await fill("Model ID","fixture");
+      await fill("API Key","idea-synthetic-key");await click("保存供应商");await visible("供应商已保存");
+      assert.equal(await evaluate("document.querySelector('input[type=password]').value"),"");
+      await click("返回聊天");
+      console.log("PASS: actual IDEA JCEF React UI / Node Core: both protocols, explicit selection/remove, cancel, regenerate");
     }else if(mode==="restore"){
       await visible("IDEA fixture answer");
-      await click("供应商设置");await visible("密钥已配置");assert.equal(await evaluate("document.querySelector('input[type=password]').value"),"");
-      await click("测试连接");await visible("连接测试通过。");console.log("PASS: IDEA restart restored chat and configured Key via PasswordSafe");
+      await click("供应商设置");await click("IDEA HTTPS key");await visible("密钥已配置");assert.equal(await evaluate("document.querySelector('input[type=password]').value"),"");
+      await click("IDEA OpenAI");await click("测试连接");await visible("连接测试通过。");console.log("PASS: IDEA restart restored chat, PasswordSafe status and a keyless HTTP connection");
     }else{
       await visible("从你的模型开始对话");assert.equal(await has("IDEA fixture answer"),false);
-      await click("供应商设置");await visible("密钥已配置");console.log("PASS: distinct IDEA project has empty history and shared user-level profiles");
+      await click("供应商设置");await click("IDEA HTTPS key");await visible("密钥已配置");console.log("PASS: distinct IDEA project has empty history and shared user-level profiles");
     }
   }catch(e){
     console.error("IDEA fixture UI:",(await evaluate("document.body.innerText").catch(()=>"unavailable")).slice(0,1200));throw e;

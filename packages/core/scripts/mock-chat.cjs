@@ -23,7 +23,7 @@ async function demo(protocol) {
     for(const prompt of ["你好","继续"]) {
       const messages=buildMessages(history,prompt);const events=[];const started=Date.now();
       process.stdout.write(`[${protocol}] ${prompt} → `);
-      await controller.start({requestId:randomUUID(),sessionId,profile,messages,apiKey:"local-fixture"},event=>{
+      await controller.start({requestId:randomUUID(),sessionId,profile,messages,apiKey:""},event=>{
         events.push(event); if(event.type==="delta")process.stdout.write(event.text);
       });
       if(events.at(-1)?.type!=="done")throw Error("Mock chat did not complete");

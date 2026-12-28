@@ -16,8 +16,8 @@ function urlRoot(value: string): URL {
   let url: URL;
   try { url = new URL(value); } catch { throw new Error("Invalid API root"); }
   if (url.username || url.password || !url.hostname) throw new Error("Invalid API root credentials");
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost","127.0.0.1","[::1]"].includes(url.hostname))) {
-    throw new Error("API root must use HTTPS or loopback HTTP");
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("API root must use HTTPS or HTTP");
   }
   const path = url.pathname.replace(/\/+$/, "");
   if (/%2f|%5c/i.test(path) || /\/(?:chat\/completions|messages)$/i.test(path)) throw new Error("Use a base URL, not an API endpoint");

@@ -5,8 +5,22 @@
     <description>Local-first AI Chat with user-configured OpenAI and Anthropic-compatible models. Includes a platform-specific Node.js 22 runtime; no system Node installation required.</description>
     <depends>com.intellij.modules.platform</depends>
     <extensions defaultExtensionNs="com.intellij">
-        <postStartupActivity implementation="io.github.smartdengc.devferry.SmokeStartupActivity"/>
         <toolWindow id="DevFerry" anchor="right" factoryClass="io.github.smartdengc.devferry.ChatToolWindowFactory"/>
-        <toolWindow id="DevFerry Smoke" anchor="right" factoryClass="io.github.smartdengc.devferry.SmokeToolWindowFactory"/>
     </extensions>
+    <actions>
+        <action id="DevFerry.AddSelectionToChat"
+                class="io.github.smartdengc.devferry.AddSelectionToChatAction"
+                text="Add Selection to DevFerry Chat"
+                description="Preview selected editor text in DevFerry Chat">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="DevFerry.InlineEdit"
+                class="io.github.smartdengc.devferry.InlineEditAction"
+                text="DevFerry Inline Edit"
+                description="Ask or edit selected code inline above the editor">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt K"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt K"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="DevFerry.AddSelectionToChat"/>
+        </action>
+    </actions>
 </idea-plugin>

@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { getCACertificates,setDefaultCACertificates } from "node:tls";
 import { createProvider } from "../src/provider";
 import { validateProfile } from "../src/provider/endpoint";
 import type { ChatEvent, PrivateChatRequest, ProviderProtocol } from "@assistant/protocol";
-import { mockServer, collect } from "./helpers/mockServer";
+import { mockServer, collect, loopbackCertificate } from "./helpers/mockServer";
 
 const identity={requestId:"request",sessionId:"session"};
 const fixtures={
@@ -16,7 +17,7 @@ const anthropic=(type:string,extra:Record<string,unknown>={})=>frame({type,...ex
 
 function request(baseUrl:string,protocol:ProviderProtocol):PrivateChatRequest {
   return {...identity,profile:validateProfile({id:"local",name:"Local",protocol,baseUrl,modelId:"mock-model"}),
-    apiKey:"fake-key",system:"Be concise",messages:[{id:"u",role:"user",content:"你好"}]};
+    apiKey:"",system:"Be concise",messages:[{id:"u",role:"user",content:"你好"}]};
 }
 async function run(protocol:ProviderProtocol,response:string,status=200) {
   let received: {path?:string;headers?:Record<string,unknown>;body?:Record<string,unknown>}={};
@@ -38,7 +39,7 @@ describe("real loopback model adapters",()=>{
   it("maps OpenAI request and incremental text",async()=>{
     const {events,received}=await run("openai-chat",fixtures["openai-chat"]);
     expect(received.path).toBe("/v1/chat/completions");
-    expect(received.headers?.authorization).toBe("Bearer fake-key");
+    expect(received.headers?.authorization).toBeUndefined();
     expect(received.body).toEqual({model:"mock-model",messages:[{role:"system",content:"Be concise"},{role:"user",content:"你好"}],stream:true,max_tokens:4096});
     expect(deltas(events)).toEqual(["你","好"]);
     expect(events).toContainEqual({...identity,type:"usage",inputTokens:7,outputTokens:2});
@@ -47,7 +48,7 @@ describe("real loopback model adapters",()=>{
   it("maps Anthropic system, API version, usage and text blocks",async()=>{
     const {events,received}=await run("anthropic-messages",fixtures["anthropic-messages"]);
     expect(received.path).toBe("/v1/messages");
-    expect(received.headers?.["x-api-key"]).toBe("fake-key");
+    expect(received.headers?.["x-api-key"]).toBeUndefined();
     expect(received.headers?.["anthropic-version"]).toBe("2023-06-01");
     expect(received.body).toEqual({model:"mock-model",system:"Be concise",messages:[{role:"user",content:"你好"}],stream:true,max_tokens:4096});
     expect(deltas(events)).toEqual(["你","好"]);
@@ -125,4 +126,25 @@ it("invalid credentials are rejected locally, without HTTP or leaking them",asyn
     }
     expect(calls).toBe(0);
   } finally {await m.close();}
+});
+
+it("checks HTTPS certificates and sends both provider auth headers only to a trusted endpoint",async()=>{
+  const certificate=loopbackCertificate(), original=getCACertificates("default");
+  const requests:Record<string,unknown>[]=[];
+  const server=await mockServer((req,res)=>{
+    const protocol=req.url?.endsWith("/messages")?"anthropic-messages":"openai-chat";
+    requests.push(req.headers);
+    res.writeHead(200,{"content-type":"text/event-stream"});res.end(fixtures[protocol]);
+  },certificate);
+  const stream=(protocol:ProviderProtocol)=>collect(createProvider(protocol).stream(
+    {...request(server.url.href,protocol),apiKey:"fake-key"},new AbortController().signal));
+  try {
+    expect(terminal(await stream("openai-chat"))).toEqual([expect.objectContaining({type:"error",category:"network"})]);
+    expect(requests).toHaveLength(0);
+    setDefaultCACertificates([...original,certificate.cert]);
+    expect(terminal(await stream("openai-chat"))).toEqual([expect.objectContaining({type:"done"})]);
+    expect(terminal(await stream("anthropic-messages"))).toEqual([expect.objectContaining({type:"done"})]);
+    expect(requests[0].authorization).toBe("Bearer fake-key");
+    expect(requests[1]["x-api-key"]).toBe("fake-key");
+  } finally {setDefaultCACertificates(original);await server.close();}
 });

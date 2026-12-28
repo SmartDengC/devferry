@@ -20,10 +20,11 @@ class CoreProcess(private val node:()->Path,private val entry:()->Path):AutoClos
     private fun builder(vararg arguments:String)=ProcessBuilder(*arguments).redirectError(ProcessBuilder.Redirect.DISCARD).apply{
         environment().keys.removeIf{it.startsWith("NODE_",ignoreCase=true)}
     }
-    private fun runtime():Pair<Path,Path>{
+    private fun runtime(shouldStart:()->Boolean):Pair<Path,Path>?{
         val n=node();val e=entry()
         require(n.isAbsolute&&Files.isRegularFile(n)&&Files.isExecutable(n)&&n.fileName.toString().lowercase() in listOf("node","node.exe"))
         require(e.isAbsolute&&Files.isRegularFile(e))
+        if(!shouldStart())return null
         val probe=builder(n.toString(),"--version").start()
         try{
             require(probe.waitFor(4,TimeUnit.SECONDS)&&probe.exitValue()==0)
@@ -32,10 +33,12 @@ class CoreProcess(private val node:()->Path,private val entry:()->Path):AutoClos
         }finally{if(probe.isAlive)probe.destroyForcibly()}
         return n to e
     }
-    @Synchronized private fun ensure():Child{
+    @Synchronized private fun ensure(shouldStart:()->Boolean):Child?{
+        if(!shouldStart())return null
         require(!closed.get())
         child?.takeIf{it.process.isAlive&&!it.ended.get()}?.let{return it}
-        val (n,e)=runtime();require(!closed.get())
+        val (n,e)=runtime(shouldStart)?:return null;require(!closed.get())
+        if(!shouldStart())return null
         val c=Child(builder(n.toString(),e.toString()).start());child=c
         if(closed.get()){fail(c);error("Core closed")}
         Thread({read(c)},"DevFerry-stdio").apply{isDaemon=true;start()}
@@ -56,11 +59,16 @@ class CoreProcess(private val node:()->Path,private val entry:()->Path):AutoClos
         }catch(e:Exception){fail(c);throw e}finally{c.pending.remove(mid)}
     }
     fun start(request:JsonObject,callback:(JsonObject)->Unit){
-        val rid=id(request["requestId"]);val sid=id(request["sessionId"]);val c=ensure()
+        start(request,{true},callback)
+    }
+    internal fun start(request:JsonObject,shouldStart:()->Boolean,callback:(JsonObject)->Unit):Boolean{
+        val rid=id(request["requestId"]);val sid=id(request["sessionId"]);val c=ensure(shouldStart)?:return false
+        if(!shouldStart())return false
         require(c.active.putIfAbsent(rid,Active(sid,callback))==null)
         try{
             val response=exchange(c,json("version" to 1,"id" to uuid(),"method" to "chat.start","payload" to request))
             require(bool(response["ok"]))
+            return true
         }catch(e:Exception){c.active.remove(rid);throw e}
     }
     fun cancel(rid:String,sid:String){

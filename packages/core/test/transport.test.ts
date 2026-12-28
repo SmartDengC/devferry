@@ -2,11 +2,13 @@ import { it, expect } from "vitest";
 import { createServer } from "node:http";
 import { connect, type Socket } from "node:net";
 import { once } from "node:events";
+import { getCACertificates,setDefaultCACertificates } from "node:tls";
 import { streamHttp } from "../src/network/transport";
-import { mockServer, collect } from "./helpers/mockServer";
+import { mockServer, collect,loopbackCertificate } from "./helpers/mockServer";
 
 const network={proxyMode:"direct" as const,timeoutMs:2000};
-const request={headers:{"content-type":"application/json","authorization":"Bearer fake-key"},body:"{}"};
+const request={headers:{"content-type":"application/json"},body:"{}"};
+const keyed={...request,headers:{...request.headers,Authorization:"Bearer fake-key"}};
 const read=(url:URL,signal=new AbortController().signal,options:Parameters<typeof streamHttp>[3]=network) =>
   collect(streamHttp(url,request,signal,options));
 
@@ -16,12 +18,31 @@ it.each([[401,"auth"],[429,"rate_limit"],[500,"provider"]])("maps HTTP %s withou
   finally { await m.close(); }
 });
 
-it("does not follow redirects or forward auth to a second host", async () => {
+it("blocks authenticated HTTP before touching the server or explicit proxy", async () => {
   let called=0;
+  const server=await mockServer((_req,res)=>{called++;res.end();});
+  server.server.on("connect",(_req,socket)=>{called++;socket.destroy();});
+  try {
+    for(const headers of [keyed.headers,{"X-API-KEY":"fake-key"}]){
+      for(const options of [network,{...network,proxyMode:"explicit" as const,proxyUrl:server.url.origin}]){
+        await expect(collect(streamHttp(server.url,{...request,headers},new AbortController().signal,options)))
+          .rejects.toMatchObject({category:"auth",message:"API keys require HTTPS"});
+      }
+    }
+    expect(called).toBe(0);
+  } finally {await server.close();}
+});
+
+it("does not follow an authenticated HTTPS redirect to HTTP", async () => {
+  let called=0,received:unknown;
+  const tls=loopbackCertificate(),original=getCACertificates("default");
   const target=await mockServer((_req,res)=>{called++;res.end();});
-  const source=await mockServer((_req,res)=>{res.writeHead(302,{location:target.url.href});res.end();});
-  try { await expect(read(source.url)).rejects.toMatchObject({category:"protocol"});expect(called).toBe(0); }
-  finally {await source.close();await target.close();}
+  const source=await mockServer((req,res)=>{received=req.headers.authorization;res.writeHead(307,{location:target.url.href});res.end();},tls);
+  try {
+    setDefaultCACertificates([...original,tls.cert]);
+    await expect(collect(streamHttp(source.url,keyed,new AbortController().signal,network))).rejects.toMatchObject({category:"protocol"});
+    expect(received).toBe("Bearer fake-key");expect(called).toBe(0);
+  } finally {setDefaultCACertificates(original);await source.close();await target.close();}
 });
 
 it("direct mode ignores shell proxy settings", async () => {
@@ -32,12 +53,13 @@ it("direct mode ignores shell proxy settings", async () => {
   finally { if(old===undefined)delete process.env.HTTP_PROXY;else process.env.HTTP_PROXY=old;await m.close();}
 });
 
-it("uses configured HTTP CONNECT proxy and no environment fallback", async () => {
+it("uses configured HTTP CONNECT for verified HTTPS authentication", async () => {
   let connects=0;const sockets=new Set<Socket>();
+  const tls=loopbackCertificate(),original=getCACertificates("default");
   const target=await mockServer((req,res)=>{
     expect(req.headers.authorization).toBe("Bearer fake-key");
     res.writeHead(200,{"content-type":"text/event-stream"});res.end("data: proxy\n\n");
-  });
+  },tls);
   const proxy=createServer();
   proxy.on("connect",(req,client,head)=>{
     connects++;
@@ -53,9 +75,11 @@ it("uses configured HTTP CONNECT proxy and no environment fallback", async () =>
   proxy.listen(0,"127.0.0.1");await once(proxy,"listening");
   const address=proxy.address();if(!address||typeof address==="string")throw Error("proxy");
   try {
-    expect(Buffer.concat(await read(target.url,undefined,{proxyMode:"explicit",proxyUrl:`http://127.0.0.1:${address.port}`,timeoutMs:2000})).toString()).toBe("data: proxy\n\n");
+    const options={proxyMode:"explicit" as const,proxyUrl:`http://127.0.0.1:${address.port}`,timeoutMs:2000};
+    setDefaultCACertificates([...original,tls.cert]);
+    expect(Buffer.concat(await collect(streamHttp(target.url,keyed,new AbortController().signal,options))).toString()).toBe("data: proxy\n\n");
     expect(connects).toBe(1);
-  } finally { for(const socket of sockets)socket.destroy(); await new Promise<void>(r=>proxy.close(()=>r()));await target.close(); }
+  } finally { setDefaultCACertificates(original);for(const socket of sockets)socket.destroy(); await new Promise<void>(r=>proxy.close(()=>r()));await target.close(); }
 });
 
 it("separates timeout and explicit cancellation and closes response", async () => {

@@ -34,10 +34,13 @@ describe("private stdio v1",()=>{
     });
     await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
     const profile={id:"p",name:"fixture",protocol:"openai-chat",baseUrl:"http://127.0.0.1:"+(server.address() as any).port,modelId:"fixture",maxOutputTokens:16,timeoutMs:4000,proxyMode:"direct"};
-    const p={requestId:"r",sessionId:"s",profile,messages:[{id:"u",role:"user",content:"你好"}],apiKey:"synthetic-key"};
+    const p={requestId:"r",sessionId:"s",profile,messages:[{id:"u",role:"user",content:"你好"}],apiKey:""};
     try{
       f.send(frame("pre","chat.start",p));f.send(hello);
       f.send(frame("invalid","chat.start",{...p,extra:"x"}));
+      f.send(frame("keyed","chat.start",{...p,requestId:"keyed",sessionId:"keyed",apiKey:"synthetic-key"}));
+      await until(()=>f.messages.some(m=>m.payload?.requestId==="keyed"&&m.payload.type==="error"&&m.payload.category==="auth"));
+      expect(requests).toHaveLength(0);
       f.send(frame("start","chat.start",p));f.send(frame("duplicate","chat.start",p));
       await until(()=>f.messages.some(m=>m.payload?.type==="done"));
       expect(f.messages.find(m=>m.id==="pre").ok).toBe(false);
@@ -45,7 +48,7 @@ describe("private stdio v1",()=>{
       expect(f.messages.find(m=>m.id==="duplicate").ok).toBe(false);
       expect(f.messages.find(m=>m.id==="start").ok).toBe(true);
       expect(f.messages.find(m=>m.payload?.type==="delta").payload.text).toBe("你好");
-      expect(requests[0].key).toBe("Bearer synthetic-key");
+      expect(requests[0].key).toBeUndefined();
       slow=true;f.send(frame("start2","chat.start",{...p,requestId:"r2"}));
       await until(()=>f.messages.some(m=>m.payload?.requestId==="r2"&&m.payload.type==="delta"));
       f.send(frame("cancel","chat.cancel",{requestId:"r2",sessionId:"s"}));
