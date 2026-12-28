@@ -1,7 +1,7 @@
 {
   "name": "devferry",
   "displayName": "DevFerry",
-  "description": "DevFerry P0 bridge smoke test",
+  "description": "Local-first AI chat with your own OpenAI or Anthropic-compatible models.",
   "publisher": "SmartDengC",
   "version": "0.1.0",
   "engines": {
@@ -9,7 +9,9 @@
   },
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onView:devferry.smoke"
+    "onView:devferry.smoke",
+    "onView:devferry.chat",
+    "onCommand:devferry.openChat"
   ],
   "contributes": {
     "views": {
@@ -19,19 +21,58 @@
           "name": "DevFerry Smoke",
           "type": "webview"
         }
+      ],
+      "devferry": [
+        {
+          "id": "devferry.chat",
+          "name": "Chat",
+          "type": "webview"
+        }
       ]
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "devferry",
+          "title": "DevFerry",
+          "icon": "media/devferry.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "devferry.openChat",
+        "title": "DevFerry: Open Chat"
+      }
+    ]
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json --noEmit && node scripts/build.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:ide": "node test/run.cjs"
+    "test:ide": "node test/run.cjs",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies --out devferry-0.1.0.vsix",
+    "test:chat:ide": "node test/run-chat.cjs",
+    "test:persistence:ide": "node test/run-persistence.cjs"
   },
   "dependencies": {
-    "@assistant/core": "workspace:*"
+    "@assistant/core": "workspace:*",
+    "@assistant/protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/vscode": "1.100.0",
-    "@vscode/test-electron": "2.5.2"
+    "@vscode/test-electron": "2.5.2",
+    "esbuild": "0.28.2",
+    "@assistant/ui": "workspace:*",
+    "@vscode/vsce": "3.6.2",
+    "playwright": "1.57.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SmartDengC/devferry.git"
   }
 }
