@@ -2,7 +2,7 @@
     <id>io.github.smartdengc.devferry</id>
     <name>DevFerry</name>
     <vendor>SmartDengC</vendor>
-    <description>Local-first AI Chat with user-configured OpenAI and Anthropic-compatible models. P4 developer preview: select a local Node.js 22 executable in the DevFerry tool window.</description>
+    <description>Local-first AI Chat with user-configured OpenAI and Anthropic-compatible models. Includes a platform-specific Node.js 22 runtime; no system Node installation required.</description>
     <depends>com.intellij.modules.platform</depends>
     <extensions defaultExtensionNs="com.intellij">
         <postStartupActivity implementation="io.github.smartdengc.devferry.SmokeStartupActivity"/>

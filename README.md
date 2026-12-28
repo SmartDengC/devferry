@@ -3,7 +3,7 @@ A cross-IDE AI assistant for VS Code and JetBrains IDEs, with custom OpenAI and 
 
 **Your IDE. Your models.**
 
-DevFerry is a planned local-first AI chat assistant for developers. The first release focuses on desktop IDE chat with user-configured model providers, streaming responses, conversation history, and explicitly selected code context.
+DevFerry is a local-first AI chat assistant for developers. The first release focuses on desktop IDE chat with user-configured model providers, streaming responses, conversation history, and explicitly selected code context.
 
 ## Architecture
 
@@ -29,7 +29,14 @@ DevFerry is a planned local-first AI chat assistant for developers. The first re
 - [V0.1 技术设计 / Design](docs/superpowers/specs/2026-12-28-ai-ide-assistant-design.md)
 - [V0.1 实施计划 / Implementation plan](docs/superpowers/plans/2026-12-28-ai-ide-assistant-v0.1-plan.md)
 
-**Status:** P0 toolchain/bridge validation, P1 standalone Chat Core, P2 shared React Chat UI, P3 VS Code Chat integration and P4 JetBrains Chat integration are implemented. Both providers are verified using local mocks; the UI can be previewed with a non-networked Mock Host. Desktop VS Code VSIX and JetBrains plugin ZIP can be built and installed; the P4 JetBrains package uses an explicitly selected local Node 22 executable until P5 bundles the runtime. The initial validation targets desktop VS Code and IntelliJ IDEA on macOS ARM64. Agent mode, MCP, automatic editing, and code completion are outside the first release.
+**Status:** P0–P5 are implemented as a v0.1 release candidate. The same Chat Core and UI run in both desktop IDEs. JetBrains packages an official, verified, platform-specific Node 22 runtime; neither installed IDE needs a global Node installation. Native mock acceptance targets macOS ARM64 with VS Code 1.100.3 and IntelliJ IDEA 2025.2.5. Other platforms/products and live providers are not yet qualified. Agent mode, MCP, automatic editing and completion are outside v0.1.
+
+## Install and configure
+
+- VS Code: install `devferry-0.1.0.vsix` with **Extensions → Install from VSIX…**, then open DevFerry.
+- JetBrains: choose the ZIP matching your OS/JBR architecture, install via **Settings → Plugins → Install Plugin from Disk**, restart and open DevFerry. macOS Apple Silicon uses `devferry-jetbrains-0.1.0-darwin-arm64.zip`.
+- Open **供应商设置**, choose OpenAI Chat Completions or Anthropic Messages, fill a trusted Base URL (API root), Model ID and your API Key. Choose direct or explicit HTTP proxy. The Key is stored in the IDE's secure credential service; the connection test may make a small billable request.
+- See [P5 release verification, builds, privacy and troubleshooting](docs/verification/05-release.md) for precise support and local-only mock evidence.
 
 ## Development (P0)
 
@@ -49,4 +56,20 @@ Run `pnpm -r build` and `pnpm --filter devferry package` to produce `extensions/
 
 ## Development (P4)
 
-Run `pnpm -r build`, `pnpm --filter @assistant/core bundle:stdio`, then run `./gradlew buildPlugin` in `extensions/jetbrains` with JDK 21. See [P4 JetBrains verification](docs/verification/04-jetbrains.md) for the installation, Node 22 setup, private stdio contract and real IDE tests.
+See [P4 historical JetBrains verification](docs/verification/04-jetbrains.md) for the original integration, private stdio contract and developer-runtime tests; P5 replaces P4's local Node setup.
+
+## Development (P5)
+
+With Node 22.23.1, pnpm 9.3.0 and JDK 21:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm -r typecheck
+pnpm -r test
+pnpm test:release
+pnpm package:vscode
+pnpm package:jetbrains darwin-arm64 --verify
+python3 scripts/verify-packages.py darwin-arm64
+```
+
+The native target is selected automatically when omitted. For an existing local SDK, set `DEVFERRY_LOCAL_IDE` to its path. Do not install global Node to use the built JetBrains ZIP. See the detailed P5 document for exact targets, build commands, compatibility and unresolved publication items.

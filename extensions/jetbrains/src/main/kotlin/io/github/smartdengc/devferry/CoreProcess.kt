@@ -116,5 +116,14 @@ class CoreProcess(private val node:()->Path,private val entry:()->Path):AutoClos
         if(c.process.isAlive){c.process.destroy();Thread({if(!c.process.waitFor(2,TimeUnit.SECONDS))c.process.destroyForcibly()},"DevFerry-stop").apply{isDaemon=true;start()}}
     }
     fun isAlive()=child?.process?.isAlive==true
-    override fun close(){closed.set(true);child?.let{fail(it)}}
+    override fun close(){
+        closed.set(true)
+        child?.let{c->
+            fail(c)
+            // Called off EDT: wait before removing the extracted runtime (especially Windows).
+            if(c.process.isAlive&&!c.process.waitFor(3,TimeUnit.SECONDS)){
+                c.process.destroyForcibly();c.process.waitFor(2,TimeUnit.SECONDS)
+            }
+        }
+    }
 }

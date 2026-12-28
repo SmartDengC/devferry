@@ -1,13 +1,22 @@
-# DevFerry for JetBrains · P4 developer preview
+# DevFerry for JetBrains · v0.1 release candidate
 
-Your IDE. Your models.
+**Your IDE. Your models.**
 
-This ZIP contains the same shared React UI and bundled JavaScript Chat Core as the DevFerry VS Code extension. Install the ZIP through Settings → Plugins → gear → Install Plugin from Disk and restart. Open the **DevFerry** tool window on the right.
+Choose the ZIP matching your OS and the architecture of the IDE/JBR (not an emulated shell):
 
-**Node runtime:** P4 requires an installed Node.js 22 executable (not a shell command). Choose it with the native **选择 Node 22** button. For example, after `nvm use 22`, run `command -v node` in your terminal to locate the executable. P5 will package and verify platform-specific Node runtimes; P4 does not download runtimes or launch a server.
+| Target | ZIP suffix |
+| --- | --- |
+| macOS Apple Silicon | darwin-arm64 |
+| macOS Intel | darwin-x64 |
+| Windows x64 | win-x64 |
+| Linux x64 / ARM64 | linux-x64 / linux-arm64 |
 
-In the Chat panel configure an OpenAI Chat Completions or Anthropic Messages compatible provider: Base URL (API root, not the full endpoint), Model ID and API Key. Save the profile, optionally run the short connection test, then chat. Real provider calls may cost money. API keys use the IDE PasswordSafe and chat history is local to the project. Only explicitly selected code is uploaded when attached to a sent question.
+Install from **Settings → Plugins → gear → Install Plugin from Disk**, select the ZIP without unpacking it, and restart the IDE. Open the **DevFerry** tool window on the right. The plugin includes official Node.js 22.23.1; **no global Node, terminal launch, or runtime download is required**. Upgrading from P4 preserves provider and history data; the obsolete local Node path is not used.
 
-Verified on macOS ARM64 with IntelliJ IDEA 2025.2.5 (252.28238.7), JBR 21.0.9 and Node 22.23.1. Other JetBrains products/OS/runtime distribution remain unverified. No Agent mode, MCP, automatic code edits, telemetry or Marketplace release.
+The actual verified desktop IDE is IntelliJ IDEA 2025.2.5 (252.28238.7), macOS ARM64, JBR 21.0.9. Other products, other OS targets and remote IDEs are not yet claimed compatible. A JCEF-enabled JetBrains Runtime is required.
 
-Source and detailed verification: https://github.com/SmartDengC/devferry
+In Chat, select **供应商设置**, choose an OpenAI Chat Completions or Anthropic Messages compatible provider, enter its Base URL (API root, not full endpoint), Model ID and API Key. Save the profile, optionally run the short connection test, return to Chat. Choose **直连** or **显式 HTTP 代理** (e.g. a local proxy). The model connection test can incur a small charge; no request is sent before an explicit action. No reliance on shell HTTP_PROXY/HTTPS_PROXY. API keys use PasswordSafe; local conversation history is scoped to the project. Only explicitly previewed/attached editor text is sent when submitting a message.
+
+Node's complete distribution license is bundled in the plugin JAR under chat-runtime/LICENSE; dependency notices are under META-INF/ThirdPartyNotices.txt. Source, build instructions, privacy notes, troubleshooting and verified compatibility: https://github.com/SmartDengC/devferry
+
+No Agent mode, MCP, automatic code editing, telemetry, hosted DevFerry service, or automatic marketplace publication.

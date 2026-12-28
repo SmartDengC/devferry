@@ -5,8 +5,6 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
-import com.intellij.openapi.fileChooser.FileChooser
-import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindow
@@ -18,7 +16,6 @@ import org.cef.browser.CefFrame
 import org.cef.handler.CefRequestHandlerAdapter
 import org.cef.network.CefRequest
 import java.awt.BorderLayout
-import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.*
@@ -35,16 +32,18 @@ class ChatToolWindowFactory:ToolWindowFactory {
             return
         }
         val settings=service<DevFerrySettings>()
-        fun configuredNode()=System.getProperty("devferry.chat.node")?.takeIf{it.isNotBlank()}?:settings.nodePath
-        val label=JLabel(if(configuredNode().isBlank())"请选择本机 Node 22 可执行文件" else "Node 22: 已配置")
-        val choose=JButton("选择 Node 22")
-        val controls=JPanel();controls.add(label);controls.add(choose);panel.add(controls,BorderLayout.NORTH)
-        choose.addActionListener{
-            val file=FileChooser.chooseFile(FileChooserDescriptorFactory.singleFile(),project,null)
-            if(file!=null&&file.name.lowercase() in listOf("node","node.exe")){
-                settings.nodePath=file.path;label.text="Node 22: 已配置（重开 Chat 生效）"
-            }
+        val runtimeTarget=runtimeTarget()
+        if(runtimeTarget==null){
+            panel.add(JLabel("DevFerry: 当前操作系统或架构不受支持，请安装对应平台版本。"))
+            return
         }
+        val resource=BundledCore(runtimeTarget)
+        if(!resource.matchesHost()){
+            panel.add(JLabel("DevFerry: 缺少或不匹配的内置 Node，请安装 $runtimeTarget 平台版本。"))
+            return
+        }
+        val label=JLabel("DevFerry · 内置 Node 22 ($runtimeTarget)")
+        panel.add(label,BorderLayout.NORTH)
         val browser=JBCefBrowser()
         val query=JBCefJSQuery.create(browser as JBCefBrowserBase)
         Disposer.register(lifetime,browser);Disposer.register(lifetime,query)
@@ -56,8 +55,7 @@ class ChatToolWindowFactory:ToolWindowFactory {
             override fun onBeforeBrowse(b:CefBrowser,f:CefFrame,r:CefRequest,userGesture:Boolean,isRedirect:Boolean):Boolean =
                 r.url!=url
         },browser.cefBrowser)
-        val resource=CoreResource()
-        val core=CoreProcess({Path.of(configuredNode())},{resource.entry()})
+        val core=CoreProcess({resource.node()},{resource.entry()})
         val projectKey=project.basePath?:project.locationHash
         val history=HistoryStore(Path.of(PathManager.getConfigPath()).resolve("devferry"),projectKey)
         fun post(message:JsonObject){
@@ -77,6 +75,9 @@ class ChatToolWindowFactory:ToolWindowFactory {
                 if(!bool(reply["ok"])&&reply["error"]?.asString=="HISTORY_DAMAGED")ApplicationManager.getApplication().invokeLater{
                     if(!project.isDisposed)com.intellij.openapi.ui.Messages.showWarningDialog(project,"本地会话历史损坏，原文件已保留。","DevFerry")
                 }
+                if(java.lang.Boolean.getBoolean("devferry.chat.autoOpen")&&bool(reply["ok"])&&
+                    runCatching{com.google.gson.JsonParser.parseString(raw).asJsonObject["method"].asString=="chat.list"}.getOrDefault(false))
+                    Logger.getInstance(ChatToolWindowFactory::class.java).info("DEVFERRY_P5_HOST_READY")
                 post(reply)
             }
             JBCefJSQuery.Response("accepted")
@@ -92,17 +93,4 @@ class ChatToolWindowFactory:ToolWindowFactory {
         }catch(_:Exception){panel.add(JLabel("DevFerry UI 资源不可用，请重新构建插件。"),BorderLayout.CENTER)}
     }
     private fun resourceText(name:String)=javaClass.classLoader.getResourceAsStream(name)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}?:error("Missing bundled resource")
-}
-private class CoreResource:AutoCloseable{
-    private var dir:Path?=null
-    private var closed=false
-    @Synchronized fun entry():Path{
-        require(!closed);dir?.let{return it.resolve("stdio.cjs")}
-        val temp=Files.createTempDirectory("devferry-core-")
-        try{
-            javaClass.classLoader.getResourceAsStream("chat-core/stdio.cjs")?.use{Files.copy(it,temp.resolve("stdio.cjs"))}?:error("Missing Core")
-            dir=temp;return temp.resolve("stdio.cjs")
-        }catch(e:Exception){Files.deleteIfExists(temp.resolve("stdio.cjs"));Files.deleteIfExists(temp);throw e}
-    }
-    @Synchronized override fun close(){closed=true;dir?.let{Files.deleteIfExists(it.resolve("stdio.cjs"));Files.deleteIfExists(it)};dir=null}
 }
