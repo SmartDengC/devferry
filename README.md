@@ -60,7 +60,7 @@ See [P4 historical JetBrains verification](docs/verification/04-jetbrains.md) fo
 
 ## Development (P5)
 
-Use Node 22.23.1, pnpm 9.3.0 and JDK 21. The Core TLS tests use `openssl` to generate short-lived loopback certificates.
+Use Node 22.23.1, pnpm 9.3.0 and JDK 21:
 
 ```bash
 pnpm install --frozen-lockfile

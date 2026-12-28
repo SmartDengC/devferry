@@ -54,7 +54,9 @@ export class HostBridge {
       }else result=await this.serial(()=>this.dispatch(request));
       return {version:1,id:request.id,ok:true,result};
     }catch(error){
-      const code=error instanceof HistoryDamagedError?"HISTORY_DAMAGED":error instanceof InsecureProviderError?"KEY_REQUIRES_HTTPS":"Host rejected request";
+      let code="Host rejected request";
+      if(error instanceof HistoryDamagedError)code="HISTORY_DAMAGED";
+      else if(error instanceof InsecureProviderError)code="KEY_REQUIRES_HTTPS";
       return {version:1,id:replyId,ok:false,error:code};
     }
   }

@@ -61,7 +61,7 @@ export function ProviderForm({profiles,selectedId,bridge,onSaved,onDeleted,onBac
         }}>确认删除供应商</button>}
         {confirmDelete&&<button type="button" disabled={pending} onClick={()=>setConfirmDelete(false)}>取消删除</button>}
       </div>
-      <p className="muted-text form-hint">连接测试可能产生少量 token 费用。</p><div role="status" className="notice">{notice}</div>
+      <p className="muted-text form-hint">连接测试可能产生少量 token 费用。</p><output className="notice">{notice}</output>
     </form>
   </section>;
 }

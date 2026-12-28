@@ -29,7 +29,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   );
   const [stopping,setStopping]=useState(false);
   const messageLog=useRef<HTMLDivElement>(null);
-  const replyActions=useRef<HTMLDivElement>(null);
+  const replyActions=useRef<HTMLFieldSetElement>(null);
   const followLatest=useRef(true);
   const messageInput=useRef<HTMLTextAreaElement>(null);
   const renameInput=useRef<HTMLInputElement>(null);
@@ -112,6 +112,12 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     window.getSelection?.()?.removeAllRanges();
     messageInput.current?.focus();
   }
+  function openReplyActions(x:number,y:number){
+    const text=selectedReplyText();
+    if(!text)return false;
+    setReplyMenu({x:Math.min(x,Math.max(8,window.innerWidth-196)),y:Math.min(y,Math.max(8,window.innerHeight-92)),text});
+    return true;
+  }
   function closeReplyActions(event:ReactKeyboardEvent<HTMLButtonElement>){
     if(event.key!=="Escape")return;
     event.preventDefault();
@@ -120,6 +126,12 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   }
   useEffect(()=>{
     const onKeyDown=(e:KeyboardEvent)=>{
+      const log=messageLog.current;
+      if((e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10"))&&log&&document.activeElement===log){
+        const {left,top}=log.getBoundingClientRect();
+        if(openReplyActions(left+8,top+8))e.preventDefault();
+        return;
+      }
       if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="l"){
         const text=selectedReplyText();
         if(!text)return;
@@ -299,15 +311,13 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
       <main className="main-panel">
         {settings?<ProviderForm profiles={profiles} selectedId={selectedId} bridge={bridge} onSaved={onSaved} onDeleted={onDeleted} onBack={()=>setSettings(false)}/>:
         <>
-          <section className="chat-top"><div className="chat-title"><h1>{state.title}</h1></div><label className="model-select"><span>模型</span><select aria-label="模型" value={selectedId} disabled={active||loading} onChange={e=>setSelectedId(e.target.value)}>{profiles.length?profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.modelId}</option>):<option value="">尚未配置供应商</option>}</select></label></section>
-          <div ref={messageLog} className="message-log" role="log" aria-label="对话消息" aria-live="polite" tabIndex={0}
+          <section className="chat-top"><div className="chat-title"><h1>{state.title}</h1></div>
+            <label className="model-select"><span>模型</span><select aria-label="模型" value={selectedId} disabled={active||loading} onChange={e=>setSelectedId(e.target.value)}>{profiles.length?profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.modelId}</option>):<option value="">尚未配置供应商</option>}</select></label>
+            <button className="quiet compact" type="button" aria-controls="chat-message-log" onClick={()=>messageLog.current?.focus({preventScroll:true})}>浏览对话</button>
+          </section>
+          <div id="chat-message-log" ref={messageLog} className="message-log" role="log" aria-label="对话消息" aria-live="polite" tabIndex={-1}
             onContextMenu={e=>{
-              const text=selectedReplyText();
-              if(!text)return;
-              e.preventDefault();
-              const x=Math.min(e.clientX,Math.max(8,window.innerWidth-196));
-              const y=Math.min(e.clientY,Math.max(8,window.innerHeight-92));
-              setReplyMenu({x,y,text});
+              if(openReplyActions(e.clientX,e.clientY))e.preventDefault();
             }}
             onScroll={e=>{
             if(replyMenu)setReplyMenu(null);
@@ -346,14 +356,15 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
         </>}
       </main>
     </div>
-    {replyMenu&&<div ref={replyActions} role="group" aria-label="选中内容操作" className="context-menu" style={{left:replyMenu.x,top:replyMenu.y}}
+    {replyMenu&&<fieldset ref={replyActions} className="context-menu" style={{left:replyMenu.x,top:replyMenu.y}}
       onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setReplyMenu(null);}}>
+      <legend className="sr-only">选中内容操作</legend>
       <button type="button" className="context-menu-item" onClick={()=>quoteIntoPrompt(replyMenu.text)} onKeyDown={closeReplyActions}><span>引用到提问</span><span className="shortcut-hint">{navigator.platform.includes("Mac")?"⌘L":"Ctrl+L"}</span></button>
       <button type="button" className="context-menu-item" onKeyDown={closeReplyActions} onClick={()=>{
         void copy(replyMenu.text).catch(()=>setNotice("复制失败。"));
         messageLog.current?.focus({preventScroll:true});setReplyMenu(null);
       }}>复制</button>
-    </div>}
+    </fieldset>}
     {deleteTargetId&&<div className="modal-backdrop"><section role="alertdialog" aria-label="确认删除会话" className="modal"><h2>{deleteTargetId===state.sessionId?"删除当前会话？":"删除该会话？"}</h2><p>将移除本地会话中的全部消息。</p><div><button type="button" onClick={()=>setDeleteTargetId(null)}>取消</button><button className="danger" type="button" onClick={()=>void deleteSession(deleteTargetId)}>确认删除</button></div></section></div>}
   </div>;
 }

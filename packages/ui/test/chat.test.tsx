@@ -198,14 +198,19 @@ it("quotes selected reply text into prompt via context menu and Cmd/Ctrl+L",asyn
       expect(sel.toString()).toContain(text);
     };
 
+    const browse=screen.getByRole("button",{name:"浏览对话"});
+    const log=screen.getByRole("log",{name:"对话消息"});
+    browse.focus();
+    fireEvent.click(browse);
+    expect(log).toHaveFocus();
     selectReply("流式响应演示");
-    fireEvent.contextMenu(replyEl);
+    expect(fireEvent.keyDown(log,{key:"F10",shiftKey:true})).toBe(false);
     const actions=screen.getByRole("group",{name:"选中内容操作"});
     const quote=screen.getByRole("button",{name:/引用到提问/});
     expect(quote).toHaveFocus();
     fireEvent.keyDown(quote,{key:"Escape"});
     expect(actions).not.toBeInTheDocument();
-    expect(screen.getByRole("log",{name:"对话消息"})).toHaveFocus();
+    expect(log).toHaveFocus();
     selectReply("流式响应演示");
     fireEvent.contextMenu(replyEl);
     fireEvent.click(screen.getByRole("button",{name:/引用到提问/}));

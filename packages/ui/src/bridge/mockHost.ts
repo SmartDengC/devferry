@@ -51,14 +51,14 @@ export function createMockHost(options:MockOptions={}) {
     const raw=object(payload) as unknown as SettingsSavePayload;
     const p=object(raw.profile);
     const id=text(p.id),name=text(p.name),baseUrl=text(p.baseUrl),modelId=text(p.modelId);
-    if(p.protocol!=="openai-chat"&&p.protocol!=="anthropic-messages")throw Error("Invalid protocol");
+    if(p.protocol!=="openai-chat"&&p.protocol!=="anthropic-messages")throw new Error("Invalid protocol");
     let url:URL;try{url=new URL(baseUrl);}catch{throw new Error("Invalid URL");}
-    if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol))throw Error("Invalid URL");
-    if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw Error("Invalid proxy");
+    if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol))throw new Error("Invalid URL");
+    if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw new Error("Invalid proxy");
     let proxyUrl:string|undefined;
-    if(p.proxyMode==="explicit"){const proxy=new URL(text(p.proxyUrl));if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash)throw Error("Invalid proxy");proxyUrl=proxy.origin;}
+    if(p.proxyMode==="explicit"){const proxy=new URL(text(p.proxyUrl));if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash)throw new Error("Invalid proxy");proxyUrl=proxy.origin;}
     const maxOutputTokens=Number(p.maxOutputTokens),timeoutMs=Number(p.timeoutMs);
-    if(!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>1000000||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000)throw Error("Invalid limits");
+    if(!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>1000000||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000)throw new Error("Invalid limits");
     const hasKey=Boolean(typeof raw.apiKey==="string"&&raw.apiKey.trim())||Boolean(profiles.find(x=>x.id===id)?.hasKey);
     return {id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),hasKey};
   }
@@ -90,15 +90,7 @@ export function createMockHost(options:MockOptions={}) {
       if(s.messages.at(-1)?.role==="assistant")s.messages.pop();
       if(s.messages.at(-1)?.role!=="user")throw Error("No message to regenerate");
     }else{
-      const start=p as ChatStartPayload;
-      const prompt=text(start.prompt);
-      let content=prompt;
-      if(start.selection){
-        const selection=object(start.selection);
-        content=`Selected code ${JSON.stringify({path:text(selection.path),...(typeof selection.language==="string"?{language:selection.language}:{})})}:\n${text(selection.text)}\n\nUser question:\n${prompt}`;
-      }
-      if(!s.messages.length&&s.title==="新会话")s.title=prompt.trim().slice(0,40);
-      s.messages.push({id:text(start.userMessageId),role:"user",content});
+      appendPrompt(s,p as ChatStartPayload);
     }
     const run:Active={requestId,sessionId:s.id,index:0,text:"",parts:[
       "**流式响应演示**\n\n","正在通过共享 Chat 界面接收模拟数据。\n\n",
@@ -107,6 +99,18 @@ export function createMockHost(options:MockOptions={}) {
       "你可以切换模型、停止生成，或者开启新的会话。"
     ]};
     active.set(s.id,run);schedule(run);return {accepted:true};
+  }
+  function appendPrompt(session:SessionSnapshot,start:ChatStartPayload) {
+    const prompt=text(start.prompt);
+    let content=prompt;
+    if(start.selection){
+      const selection=object(start.selection);
+      const path=text(selection.path);
+      const context=typeof selection.language==="string"?{path,language:selection.language}:{path};
+      content=`Selected code ${JSON.stringify(context)}:\n${text(selection.text)}\n\nUser question:\n${prompt}`;
+    }
+    if(!session.messages.length&&session.title==="新会话")session.title=prompt.trim().slice(0,40);
+    session.messages.push({id:text(start.userMessageId),role:"user",content});
   }
   async function handle(message:RequestEnvelope) {
     const payload=message.payload??{};

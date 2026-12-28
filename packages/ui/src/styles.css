@@ -151,7 +151,7 @@ select:hover:not(:disabled),input:hover:not(:disabled),textarea:hover:not(:disab
 .settings-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px}
 .provider-form .badge{justify-self:start}
 .modal-backdrop{position:fixed;inset:0;background:#0006;display:grid;place-items:center;padding:18px}
-.context-menu{position:fixed;z-index:50;min-width:176px;padding:4px;background:var(--panel);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:2px}
+.context-menu{position:fixed;z-index:50;min-width:176px;margin:0;padding:4px;background:var(--panel);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:2px}
 .context-menu-item{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:6px 10px;border:0;border-radius:5px;background:transparent;color:var(--ink);font-size:12px;font-weight:450;text-align:left}
 .context-menu-item:hover:not(:disabled){background:var(--accent-soft);color:var(--accent);border-color:transparent}
 .shortcut-hint{font-size:11px;color:var(--muted)}

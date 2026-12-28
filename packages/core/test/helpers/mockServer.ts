@@ -1,18 +1,14 @@
 import { createServer, type RequestListener } from "node:http";
 import { createServer as createTlsServer, type ServerOptions } from "node:https";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 export function loopbackCertificate() {
-  const dir=mkdtempSync(join(tmpdir(),"devferry-tls-"));
-  try {
-    execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1",
-      "-subj","/CN=DevFerry test","-addext","subjectAltName=IP:127.0.0.1","-keyout","key.pem","-out","cert.pem"],{cwd:dir,stdio:"pipe"});
-    return {key:readFileSync(join(dir,"key.pem"),"utf8"),cert:readFileSync(join(dir,"cert.pem"),"utf8")};
-  } finally {rmSync(dir,{recursive:true,force:true});}
+  const root = new URL("../../../../tests/fixtures/tls/", import.meta.url);
+  return {
+    pfx: readFileSync(new URL("loopback.pfx", root)),
+    cert: readFileSync(new URL("loopback-cert.pem", root), "utf8"),
+  };
 }
 
 export async function mockServer(handler: RequestListener,tls?:ServerOptions) {
