@@ -2,6 +2,7 @@
 const fs=require("node:fs");
 const assert=require("node:assert/strict");
 const {createServer}=require("node:http");
+const {specialResponse,loopbackProxy}=require("../../../tests/release-fixture.cjs");
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(fn,label,ms=20000){
   const end=Date.now()+ms;while(Date.now()<end){try{const value=await fn();if(value)return value;}catch{}await sleep(120);}
@@ -33,15 +34,18 @@ async function connect(port){
   const requests=[];let slow=false;
   const server=createServer(async(req,res)=>{
     let raw="";for await(const data of req)raw+=data;requests.push({path:req.url,headers:req.headers,body:JSON.parse(raw)});
+    if(specialResponse(req,res,requests.at(-1).body))return;
     res.writeHead(200,{"content-type":"text/event-stream"});
     if(req.url.endsWith("/messages")){
       res.write('event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"IDEA fixture "}}\n\n');
       res.end('event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answer"}}\n\nevent: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n');
     }else{
       res.write('data: {"choices":[{"delta":{"content":"IDEA fixture "}}]}\n\n');
-      if(!slow)setTimeout(()=>res.end('data: {"choices":[{"delta":{"content":"answer"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),100);
+      if(slow)setTimeout(()=>{if(!res.destroyed)res.end('data: {"choices":[{"delta":{"content":"P5 late canceled response"}}]}\n\n')},700);
+      else setTimeout(()=>res.end('data: {"choices":[{"delta":{"content":"answer"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),100);
     }
   });
+  let proxy;
   try{
     await wait(()=>evaluate("Boolean(document.querySelector('.app-shell'))"),"actual shared React UI");
     assert.ok(await evaluate("document.querySelector('meta[http-equiv=Content-Security-Policy]').content.includes(\"connect-src 'none'\")"));
@@ -70,6 +74,30 @@ async function connect(port){
       slow=true;await model("IDEA OpenAI");await fill("消息","cancel IDEA");await click("发送");await wait(()=>requests.length>=4,"slow request");
       await click("停止生成");await visible("已停止");slow=false;await click("重新生成");await done();
       assert.equal(requests[4].body.messages.filter(m=>m.content==="cancel IDEA").length,1);
+      if(process.env.DEVFERRY_RELEASE_MATRIX==="1"){
+        for(const name of ["IDEA OpenAI","IDEA Anthropic"]){
+          await model(name);await fill("消息","请用中文回答");await click("发送");await done();await visible("你好世界");
+          assert.ok(requests.at(-1).body.messages.some(m=>m.content==="first IDEA question"));
+          for(const [prompt,error] of [["P5 HTTP 401","认证失败"],["P5 HTTP 429","供应商限流"],["P5 断流","模型协议响应异常"]]){
+            await fill("消息",prompt);await click("发送");await wait(()=>evaluate("document.querySelector('.turn-status')?.innerText.includes("+JSON.stringify(error)+")"),name+" "+prompt);
+            assert.equal(await has("Synthetic provider error: never render this body"),false);
+          }
+        }
+        proxy=await loopbackProxy(server.address().port);
+        await click("供应商设置");await click("IDEA OpenAI");await fill("代理模式","explicit");await fill("HTTP 代理 URL",proxy.url);
+        await fill("API Key","idea-synthetic-key");await click("保存供应商");await visible("供应商已保存");
+        await click("测试连接");await visible("连接测试通过。");assert.ok(proxy.count()>0);
+        await proxy.close();await click("返回聊天");await model("IDEA OpenAI");
+        await fill("消息","proxy offline");await click("发送");await wait(()=>evaluate("document.querySelector('.turn-status')?.innerText.includes('网络连接失败')"),"proxy unavailable");
+        assert.equal(await has("P5 late canceled response"),false);
+        // Restore a working direct provider for the restart/PasswordSafe test.
+        await click("供应商设置");await click("IDEA OpenAI");await fill("代理模式","direct");await fill("API Key","idea-synthetic-key");
+        await click("保存供应商");await visible("供应商已保存");await click("返回聊天");
+        await click("＋ 新建会话");await visible("从你的模型开始对话");
+        await fill("消息","remove P5 session");await click("发送");await done();
+        await click("删除当前会话");await click("确认删除");await visible("first IDEA question");await wait(async()=>!(await has("remove P5 session")),"deleted session absent");
+        console.log("PASS: IDEA release matrix, both protocols Chinese/multi-turn, 401/429/EOF, explicit proxy & failure, session deletion");
+      }
       console.log("PASS: actual IDEA JCEF React UI / native PasswordSafe / Node Core: both protocols, explicit selection/remove, cancel, regenerate");
     }else if(mode==="restore"){
       await visible("IDEA fixture answer");
@@ -81,5 +109,5 @@ async function connect(port){
     }
   }catch(e){
     console.error("IDEA fixture UI:",(await evaluate("document.body.innerText").catch(()=>"unavailable")).slice(0,1200));throw e;
-  }finally{c.socket.close();server.closeAllConnections();if(server.listening)await new Promise(r=>server.close(r));}
+  }finally{if(proxy)await proxy.close();c.socket.close();server.closeAllConnections();if(server.listening)await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
