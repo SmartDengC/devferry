@@ -1,0 +1,119 @@
+import {describe,it,expect,afterEach} from "vitest";
+import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createServer} from "node:http";
+import type {ChatEvent,ProviderProfile,ResponseEnvelope} from "@assistant/protocol";
+import {ProfileStore,HistoryStore,projectKey} from "../src/storage";
+import {HostBridge} from "../src/hostBridge";
+import {renderChatHtml} from "../src/chatViewHtml";
+
+const dirs:string[]=[];
+afterEach(async()=>{for(const d of dirs.splice(0))await rm(d,{recursive:true,force:true});});
+const profile:ProviderProfile={id:"p1",name:"test",protocol:"openai-chat",baseUrl:"https://example.test/v1",modelId:"test",maxOutputTokens:20,timeoutMs:1000,proxyMode:"direct"};
+async function fixture(){
+  const base=await mkdtemp(join(tmpdir(),"df-host-"));dirs.push(base);
+  const values=new Map<string,unknown>(),keys=new Map<string,string>();
+  const store=new ProfileStore({get:(key)=>values.get(key),update:async(k,v)=>{values.set(k,v);}},{
+    get:async k=>keys.get(k),store:async(k,v)=>{keys.set(k,v);},delete:async k=>{keys.delete(k);}
+  });
+  const history=new HistoryStore(base,projectKey(["file:///project-a"]));
+  const events:ChatEvent[]=[];let clipboard="";
+  const selection={path:"src/a.ts",text:"const a=1;",language:"typescript"};
+  const host=new HostBridge(store,history,()=>selection,async t=>{clipboard=t;},event=>events.push(event));
+  let n=0;
+  async function req(method:string,payload:unknown={},id=String(++n)):Promise<ResponseEnvelope>{
+    return host.handle({version:1,id,method,payload});
+  }
+  async function ok<T=any>(method:string,payload:unknown={}):Promise<T>{
+    const r=await req(method,payload);expect(r.ok).toBe(true);if(!r.ok)throw Error(r.error);return r.result as T;
+  }
+  return {...{base,values,keys,store,history,events,host,selection,req,ok},clipboard:()=>clipboard};
+}
+async function waitFor(predicate:()=>boolean){for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw Error("event timeout");}
+describe("P3 host",()=>{
+  it("stores key only in secret storage, updates and deletes, no raw key in response",async()=>{
+    const f=await fixture();const saved=await f.ok("settings.save",{profile,apiKey:"fixture-secret"});
+    expect(saved.hasKey).toBe(true);expect(JSON.stringify(saved)).not.toContain("fixture-secret");
+    expect(JSON.stringify([...f.values])).not.toContain("fixture-secret");expect([...f.keys.values()]).toEqual(["fixture-secret"]);
+    await f.ok("settings.save",{profile:{...profile,name:"renamed"}});expect([...f.keys.values()]).toEqual(["fixture-secret"]);
+    expect((await f.req("settings.save",{profile:{...profile,baseUrl:"https://other.test"}})).ok).toBe(false);
+    await f.ok("settings.save",{profile,apiKey:"new-secret"});expect([...f.keys.values()]).toEqual(["new-secret"]);
+    await f.ok("settings.delete",{id:profile.id});expect(f.keys.size).toBe(0);expect(await f.ok("settings.list")).toEqual([]);
+  });
+  it("rejects unknown methods, extra fields, unknown profiles, duplicates and large envelopes",async()=>{
+    const f=await fixture();
+    for(const [method,payload] of [["shell.exec",{}],["settings.list",{apiKey:"bad"}],["settings.test",{id:"unknown"}],["chat.load",{sessionId:"../outside"}],["clipboard.copy",{text:"x".repeat(2100000)}]] as const)
+      expect((await f.req(method,payload)).ok).toBe(false);
+    expect((await f.req("settings.list",{},"unique")).ok).toBe(true);
+    expect((await f.req("settings.list",{},"unique")).ok).toBe(false);
+    expect(await f.ok("context.getSelection")).toEqual(f.selection);
+    await f.ok("clipboard.copy",{text:"explicit"});expect(f.clipboard()).toBe("explicit");
+  });
+  it("isolates project history, survives a new store instance, refuses corrupt JSON",async()=>{
+    const f=await fixture();const s=await f.ok("chat.new");
+    expect(await new HistoryStore(f.base,projectKey(["file:///project-a"])).load(s.id)).toEqual(s);
+    const other=new HistoryStore(f.base,projectKey(["file:///project-b"]));expect(await other.list()).toEqual([]);
+    await expect(other.load(s.id)).rejects.toThrow();
+    await writeFile(f.history.file,"broken");
+    await expect(f.history.list()).rejects.toThrow();
+    expect(await readFile(f.history.file,"utf8")).toBe("broken");
+    expect(await f.req("chat.list")).toMatchObject({ok:false,error:"HISTORY_DAMAGED"});
+  });
+  it("returns no selection when the active editor has none",async()=>{
+    const f=await fixture();
+    const host=new HostBridge(f.store,f.history,()=>null,async()=>{},()=>{});
+    expect(await host.handle({version:1,id:"selection",method:"context.getSelection",payload:{}})).toMatchObject({ok:true,result:null});
+    host.dispose();
+  });
+  it("uses actual Core SSE for both protocols, only explicit selection, persists complete turns and cancel",async()=>{
+    const f=await fixture();const requests:any[]=[];
+    let slow=false;
+    const server=createServer(async(req,res)=>{
+      let raw="";for await(const chunk of req)raw+=chunk;requests.push({path:req.url,body:JSON.parse(raw),headers:req.headers});
+      res.writeHead(200,{"content-type":"text/event-stream"});
+      if(req.url?.endsWith("messages")){
+        res.write('event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":2}}}\n\n');
+        res.write('event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Hello"}}\n\n');
+        res.end('event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n');
+      }else{
+        res.write('data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n');
+        if(!slow)res.end('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+      }
+    });
+    await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
+    try{
+      const baseUrl="http://127.0.0.1:"+(server.address() as any).port;
+      await f.ok("settings.save",{profile:{...profile,baseUrl},apiKey:"mock-key"});
+      await f.ok("settings.save",{profile:{...profile,baseUrl,id:"p2",protocol:"anthropic-messages"},apiKey:"mock-key"});
+      const s=await f.ok("chat.new");
+      const start={requestId:"r1",sessionId:s.id,profileId:"p1",userMessageId:"u1",prompt:"question"};
+      expect((await f.req("chat.start",{...start,selection:f.selection})).ok).toBe(false);
+      await f.ok("context.getSelection");
+      expect(await f.ok("chat.start",{...start,selection:f.selection})).toEqual({accepted:true});
+      await waitFor(()=>f.events.some(e=>e.requestId==="r1"&&e.type==="done"));
+      expect(requests[0].body.messages[0].content).toContain(f.selection.text);
+      expect((await f.ok("chat.load",{sessionId:s.id})).messages.map((m:any)=>m.role)).toEqual(["user","assistant"]);
+      expect(requests[0].headers.authorization).toBe("Bearer mock-key");
+      await f.ok("chat.regenerate",{sessionId:s.id,profileId:"p2",requestId:"r2"});
+      await waitFor(()=>f.events.some(e=>e.requestId==="r2"&&e.type==="done"));
+      expect(requests[1].headers["x-api-key"]).toBe("mock-key");
+      expect((await f.ok("chat.load",{sessionId:s.id})).messages).toHaveLength(2);
+      slow=true;
+      await f.ok("chat.start",{...start,requestId:"r3",userMessageId:"u2",prompt:"second"});
+      await waitFor(()=>f.events.some(e=>e.requestId==="r3"&&e.type==="delta"));
+      await f.ok("chat.cancel",{sessionId:s.id,requestId:"r3"});
+      await waitFor(()=>f.events.some(e=>e.requestId==="r3"&&e.type==="canceled"));
+      const saved=await f.ok("chat.load",{sessionId:s.id});expect(saved.messages).toHaveLength(3);
+      expect(saved.messages.at(-1).content).toBe("second");expect(requests[2].body.messages.at(-1).content).toBe("second");
+      expect(await readFile(f.history.file,"utf8")).not.toContain("mock-key");
+      slow=false;expect((await f.ok("settings.test",{id:"p1"})).message).toBeTruthy();
+      expect(requests[3].body.max_tokens).toBeLessThanOrEqual(8);
+    }finally{f.host.dispose();server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
+  });
+  it("injects native transport before bundle, restrictive CSP and local resource URIs",()=>{
+    const result=renderChatHtml('<html><head><meta http-equiv="Content-Security-Policy" content="old"><script type="module" src="./assets/a.js"></script><link rel="stylesheet" href="./assets/a.css"></head><body></body></html>',"nonce123","vscode-webview:",p=>"vscode-resource:/"+p);
+    expect(result.indexOf("acquireVsCodeApi")).toBeLessThan(result.indexOf("vscode-resource:/assets/a.js"));
+    expect(result).toContain("connect-src 'none'");expect(result).toContain("nonce-nonce123");expect(result).not.toContain('content="old"');
+  });
+});

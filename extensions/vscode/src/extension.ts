@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import { handleSmoke } from "@assistant/core";
+import { ChatView } from "./chatView";
 
 export function activate(context: vscode.ExtensionContext) {
   let roundTrip = false;
@@ -41,5 +42,8 @@ vscode.postMessage({version:1,id:"p0-vscode",type:"ping"});
     }
   };
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("devferry.smoke", provider));
-  return { hasRoundTrip: () => roundTrip };
+  const chat=new ChatView(context);
+  context.subscriptions.push(chat,vscode.window.registerWebviewViewProvider("devferry.chat",chat,{webviewOptions:{retainContextWhenHidden:true}}),
+    vscode.commands.registerCommand("devferry.openChat",()=>vscode.commands.executeCommand("devferry.chat.focus")));
+  return { hasRoundTrip: () => roundTrip, hasChatRoundTrip: () => chat.hasRoundTrip };
 }
