@@ -36,6 +36,15 @@ describe("P3 host",()=>{
     const f=await fixture();const saved=await f.ok("settings.save",{profile,apiKey:"fixture-secret"});
     expect(saved.hasKey).toBe(true);expect(JSON.stringify(saved)).not.toContain("fixture-secret");
     expect(JSON.stringify([...f.values])).not.toContain("fixture-secret");expect([...f.keys.values()]).toEqual(["fixture-secret"]);
+    const insecure={...profile,baseUrl:"http://127.0.0.1:1"};
+    expect(await f.req("settings.save",{profile:insecure,apiKey:"other-secret"})).toMatchObject({ok:false,error:"KEY_REQUIRES_HTTPS"});
+    expect(await f.req("settings.save",{profile:insecure})).toMatchObject({ok:false,error:"KEY_REQUIRES_HTTPS"});
+    const metadataKey=[...f.values.keys()][0];
+    f.values.set(metadataKey,[insecure]); // An existing HTTP profile can still have a key from prior releases.
+    expect(await f.req("settings.test",{id:profile.id})).toMatchObject({ok:false,error:"KEY_REQUIRES_HTTPS"});
+    expect(await f.ok("settings.list")).toEqual([{...insecure,hasKey:true}]);
+    expect([...f.keys.values()]).toEqual(["fixture-secret"]);
+    f.values.set(metadataKey,[profile]);
     await f.ok("settings.save",{profile:{...profile,name:"renamed"}});expect([...f.keys.values()]).toEqual(["fixture-secret"]);
     expect((await f.req("settings.save",{profile:{...profile,baseUrl:"https://other.test"}})).ok).toBe(false);
     await f.ok("settings.save",{profile,apiKey:"new-secret"});expect([...f.keys.values()]).toEqual(["new-secret"]);
@@ -59,6 +68,19 @@ describe("P3 host",()=>{
     await expect(f.history.list()).rejects.toThrow();
     expect(await readFile(f.history.file,"utf8")).toBe("broken");
     expect(await f.req("chat.list")).toMatchObject({ok:false,error:"HISTORY_DAMAGED"});
+  });
+  it("renames any session, preserves order and messages, and reloads the title",async()=>{
+    const f=await fixture(),first=await f.ok("chat.new"),second=await f.ok("chat.new");
+    const messages=[{id:"m",role:"user" as const,content:"original"}];
+    await f.history.save({...first,messages});
+    expect(await f.ok("chat.rename",{sessionId:second.id,title:"  Renamed  "})).toEqual({id:second.id,title:"Renamed"});
+    expect(await f.ok("chat.list")).toEqual([{id:first.id,title:first.title},{id:second.id,title:"Renamed"}]);
+    const reloaded=new HistoryStore(f.base,projectKey(["file:///project-a"]));
+    expect(await reloaded.load(second.id)).toEqual({...second,title:"Renamed"});
+    expect((await reloaded.load(first.id)).messages).toEqual(messages);
+    for(const payload of [{sessionId:second.id,title:" "},{sessionId:second.id,title:"x".repeat(101)},{sessionId:"unknown",title:"Title"}]){
+      expect((await f.req("chat.rename",payload)).ok).toBe(false);
+    }
   });
   it("returns no selection when the active editor has none",async()=>{
     const f=await fixture();
@@ -84,20 +106,23 @@ describe("P3 host",()=>{
     await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
     try{
       const baseUrl="http://127.0.0.1:"+(server.address() as any).port;
-      await f.ok("settings.save",{profile:{...profile,baseUrl},apiKey:"mock-key"});
-      await f.ok("settings.save",{profile:{...profile,baseUrl,id:"p2",protocol:"anthropic-messages"},apiKey:"mock-key"});
+      await f.ok("settings.save",{profile:{...profile,baseUrl}});
+      await f.ok("settings.save",{profile:{...profile,baseUrl,id:"p2",protocol:"anthropic-messages"}});
       const s=await f.ok("chat.new");
+      await f.ok("chat.rename",{sessionId:s.id,title:"Before first turn"});
       const start={requestId:"r1",sessionId:s.id,profileId:"p1",userMessageId:"u1",prompt:"question"};
       expect((await f.req("chat.start",{...start,selection:f.selection})).ok).toBe(false);
       await f.ok("context.getSelection");
       expect(await f.ok("chat.start",{...start,selection:f.selection})).toEqual({accepted:true});
       await waitFor(()=>f.events.some(e=>e.requestId==="r1"&&e.type==="done"));
       expect(requests[0].body.messages[0].content).toContain(f.selection.text);
-      expect((await f.ok("chat.load",{sessionId:s.id})).messages.map((m:any)=>m.role)).toEqual(["user","assistant"]);
-      expect(requests[0].headers.authorization).toBe("Bearer mock-key");
+      const first=await f.ok("chat.load",{sessionId:s.id});
+      expect(first.messages.map((m:any)=>m.role)).toEqual(["user","assistant"]);
+      expect(first.title).toBe("Before first turn");
+      expect(requests[0].headers.authorization).toBeUndefined();
       await f.ok("chat.regenerate",{sessionId:s.id,profileId:"p2",requestId:"r2"});
       await waitFor(()=>f.events.some(e=>e.requestId==="r2"&&e.type==="done"));
-      expect(requests[1].headers["x-api-key"]).toBe("mock-key");
+      expect(requests[1].headers["x-api-key"]).toBeUndefined();
       expect((await f.ok("chat.load",{sessionId:s.id})).messages).toHaveLength(2);
       slow=true;
       await f.ok("chat.start",{...start,requestId:"r3",userMessageId:"u2",prompt:"second"});
@@ -106,7 +131,6 @@ describe("P3 host",()=>{
       await waitFor(()=>f.events.some(e=>e.requestId==="r3"&&e.type==="canceled"));
       const saved=await f.ok("chat.load",{sessionId:s.id});expect(saved.messages).toHaveLength(3);
       expect(saved.messages.at(-1).content).toBe("second");expect(requests[2].body.messages.at(-1).content).toBe("second");
-      expect(await readFile(f.history.file,"utf8")).not.toContain("mock-key");
       slow=false;expect((await f.ok("settings.test",{id:"p1"})).message).toBeTruthy();
       expect(requests[3].body.max_tokens).toBeLessThanOrEqual(8);
     }finally{f.host.dispose();server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}

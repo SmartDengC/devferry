@@ -1,4 +1,4 @@
-import { useEffect,useLayoutEffect,useReducer,useRef,useState,type FormEvent } from "react";
+import { useEffect,useLayoutEffect,useReducer,useRef,useState,type FormEvent,type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ChatStartPayload,ChatRegeneratePayload,PublicProviderProfile,SelectionContext,SessionSummary } from "@assistant/protocol";
 import { newId,type UiBridge } from "../bridge/client";
 import { publicProfiles,sessionList,sessionSnapshot } from "../bridge/publicViews";
@@ -29,12 +29,15 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   );
   const [stopping,setStopping]=useState(false);
   const messageLog=useRef<HTMLDivElement>(null);
+  const replyActions=useRef<HTMLDivElement>(null);
   const followLatest=useRef(true);
   const messageInput=useRef<HTMLTextAreaElement>(null);
   const renameInput=useRef<HTMLInputElement>(null);
   const renameCanceled=useRef(false);
   const startLock=useRef(false);
   const selected=profiles.find(p=>p.id===selectedId);
+  const blocked=selected?.hasKey&&/^http:/i.test(selected.baseUrl);
+  const canSend=Boolean(selected&&!blocked);
   const active=state.turn?.phase==="streaming";
 
   useEffect(()=>{
@@ -104,14 +107,19 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     const trimmed=text.trim();
     if(!trimmed)return;
     const quoted=trimmed.split("\n").map(line=>`> ${line}`).join("\n");
-    setPrompt(old=>old.trim()?`${old.replace(/\s+$/,"")}\n\n${quoted}\n\n`:`${quoted}\n\n`);
+    setPrompt(old=>old.trim()?`${old.trimEnd()}\n\n${quoted}\n\n`:`${quoted}\n\n`);
     setReplyMenu(null);
     window.getSelection?.()?.removeAllRanges();
     messageInput.current?.focus();
   }
+  function closeReplyActions(event:ReactKeyboardEvent<HTMLButtonElement>){
+    if(event.key!=="Escape")return;
+    event.preventDefault();
+    messageLog.current?.focus({preventScroll:true});
+    setReplyMenu(null);
+  }
   useEffect(()=>{
     const onKeyDown=(e:KeyboardEvent)=>{
-      if(e.key==="Escape"&&replyMenu){setReplyMenu(null);return;}
       if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="l"){
         const text=selectedReplyText();
         if(!text)return;
@@ -121,13 +129,17 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     };
     window.addEventListener("keydown",onKeyDown);
     return()=>window.removeEventListener("keydown",onKeyDown);
-  },[replyMenu]);
+  },[]);
   useEffect(()=>{
     if(!replyMenu)return;
+    replyActions.current?.querySelector("button")?.focus({preventScroll:true});
     const close=()=>setReplyMenu(null);
-    window.addEventListener("click",close);
+    const outside=(e:PointerEvent)=>{
+      if(e.target instanceof Node&&!replyActions.current?.contains(e.target))close();
+    };
+    window.addEventListener("pointerdown",outside);
     window.addEventListener("blur",close);
-    return()=>{window.removeEventListener("click",close);window.removeEventListener("blur",close);};
+    return()=>{window.removeEventListener("pointerdown",outside);window.removeEventListener("blur",close);};
   },[replyMenu]);
   useEffect(()=>{
     if(renamingId){
@@ -167,7 +179,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   }
 
   async function send(regenerate=false){
-    if(startLock.current||active||loading||!state.sessionId||!selected?.hasKey||(!regenerate&&!prompt.trim()))return;
+    if(startLock.current||active||loading||!state.sessionId||!selected||!canSend||(!regenerate&&!prompt.trim()))return;
     if(regenerate&&!state.messages.length)return;
     followLatest.current=true;
     startLock.current=true;setStopping(false);setNotice("");
@@ -181,7 +193,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
         const userMessageId=newId(),question=prompt.trim(),context=selection;
         const payload:ChatStartPayload={requestId,sessionId,profileId:selected.id,userMessageId,prompt:question,...(context?{selection:context}:{})};
         dispatch({type:"start",requestId,prompt:question,userId:userMessageId});
-        if(!state.messages.length)setSessions(old=>old.map(s=>s.id===sessionId?{...s,title:question.slice(0,40)}:s));
+        if(!state.messages.length&&state.title===emptyChat.title)setSessions(old=>old.map(s=>s.id===sessionId?{...s,title:question.slice(0,40)}:s));
         setPrompt("");setSelection(undefined);
         await bridge.request("chat.start",payload);
       }
@@ -224,6 +236,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   }
   async function commitRename(session:SessionSummary){
     if(renameCanceled.current)return;
+    renameCanceled.current=true;
     const next=renameDraft.trim();
     setRenamingId(null);
     setRenameDraft("");
@@ -287,7 +300,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
         {settings?<ProviderForm profiles={profiles} selectedId={selectedId} bridge={bridge} onSaved={onSaved} onDeleted={onDeleted} onBack={()=>setSettings(false)}/>:
         <>
           <section className="chat-top"><div className="chat-title"><h1>{state.title}</h1></div><label className="model-select"><span>模型</span><select aria-label="模型" value={selectedId} disabled={active||loading} onChange={e=>setSelectedId(e.target.value)}>{profiles.length?profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.modelId}</option>):<option value="">尚未配置供应商</option>}</select></label></section>
-          <div ref={messageLog} className="message-log" role="log" aria-label="对话消息" aria-live="polite"
+          <div ref={messageLog} className="message-log" role="log" aria-label="对话消息" aria-live="polite" tabIndex={0}
             onContextMenu={e=>{
               const text=selectedReplyText();
               if(!text)return;
@@ -319,12 +332,13 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
                 if(!e.repeat)void send();
               }}/>
               <div className="composer-toolbar"><button type="button" disabled={active||loading} onClick={()=>void addSelection()}>添加选中代码</button>
-                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={loading||!selected?.hasKey} onClick={()=>void send(true)}>重新生成</button>}
-                  {active?<button className="stop" type="button" disabled={stopping} onClick={()=>void stop()}>停止生成</button>:<button className="primary" type="submit" disabled={!prompt.trim()||loading||!selected?.hasKey}>发送</button>}
+                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={loading||!canSend} onClick={()=>void send(true)}>重新生成</button>}
+                  {active?<button className="stop" type="button" disabled={stopping} onClick={()=>void stop()}>停止生成</button>:<button className="primary" type="submit" disabled={!prompt.trim()||loading||!canSend}>发送</button>}
                 </div>
               </div>
             </form>
-            {!selected?.hasKey&&!loading&&<div className="notice">请先配置供应商密钥。</div>}
+            {!selected&&!loading&&<div className="notice">请先配置供应商。</div>}
+            {blocked&&<div className="notice">配置了 API Key 的供应商必须使用 HTTPS。</div>}
             {notice&&<div className="notice" role="alert">{notice}</div>}
             <div className="composer-footnote" id="message-shortcuts">Enter 发送 · Shift+Enter 换行</div>
             {mock&&<div className="composer-footnote">Mock 模式：输入仅存内存，密钥不持久化、不发送到网络。</div>}
@@ -332,9 +346,13 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
         </>}
       </main>
     </div>
-    {replyMenu&&<div role="menu" aria-label="选中内容操作" className="context-menu" style={{left:replyMenu.x,top:replyMenu.y}} onClick={e=>e.stopPropagation()}>
-      <button role="menuitem" type="button" className="context-menu-item" onClick={()=>quoteIntoPrompt(replyMenu.text)}><span>引用到提问</span><span className="shortcut-hint">{navigator.platform.includes("Mac")?"⌘L":"Ctrl+L"}</span></button>
-      <button role="menuitem" type="button" className="context-menu-item" onClick={()=>{void copy(replyMenu.text);setReplyMenu(null);}}><span>复制</span></button>
+    {replyMenu&&<div ref={replyActions} role="group" aria-label="选中内容操作" className="context-menu" style={{left:replyMenu.x,top:replyMenu.y}}
+      onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setReplyMenu(null);}}>
+      <button type="button" className="context-menu-item" onClick={()=>quoteIntoPrompt(replyMenu.text)} onKeyDown={closeReplyActions}><span>引用到提问</span><span className="shortcut-hint">{navigator.platform.includes("Mac")?"⌘L":"Ctrl+L"}</span></button>
+      <button type="button" className="context-menu-item" onKeyDown={closeReplyActions} onClick={()=>{
+        void copy(replyMenu.text).catch(()=>setNotice("复制失败。"));
+        messageLog.current?.focus({preventScroll:true});setReplyMenu(null);
+      }}>复制</button>
     </div>}
     {deleteTargetId&&<div className="modal-backdrop"><section role="alertdialog" aria-label="确认删除会话" className="modal"><h2>{deleteTargetId===state.sessionId?"删除当前会话？":"删除该会话？"}</h2><p>将移除本地会话中的全部消息。</p><div><button type="button" onClick={()=>setDeleteTargetId(null)}>取消</button><button className="danger" type="button" onClick={()=>void deleteSession(deleteTargetId)}>确认删除</button></div></section></div>}
   </div>;

@@ -38,13 +38,19 @@ class ChatHostTest {
         f.profiles.delete("p")
         assertTrue(f.keys.isEmpty());assertEquals(0,f.profiles.list().size())
     }
-    @Test fun savesAndReloadsRemoteHttpProvider() {
+    @Test fun allowsKeylessHttpAndBlocksExistingOrNewAuthenticatedHttpProfiles() {
         val f=Fixture()
         val url="http://gateway.example:15000/api/v1"
-        val saved=f.profiles.save(profile("$url/"),"fixture-key")
+        val saved=f.profiles.save(profile("$url/"),null)
         assertEquals(url,saved["baseUrl"].asString)
-        assertTrue(saved["hasKey"].asBoolean)
+        assertFalse(saved["hasKey"].asBoolean)
         assertEquals(saved,f.profiles.list()[0])
+        assertEquals("",f.profiles.get("p").second)
+        assertTrue(runCatching{f.profiles.save(profile("http://127.0.0.1:1"),"fixture-key")}.exceptionOrNull() is InsecureProviderException)
+        assertTrue(f.keys.isEmpty())
+        f.keys["p"]="older-secure-key"
+        assertTrue(runCatching{f.profiles.get("p")}.exceptionOrNull() is InsecureProviderException)
+        assertEquals("older-secure-key",f.keys["p"])
     }
     @Test fun providerMetadataWriteThroughSurvivesNewServiceInstance(){
         val root=Files.createTempDirectory("devferry-provider")
@@ -92,10 +98,11 @@ class ChatHostTest {
         fun waitFor(r:String,t:String){repeat(250){if(events.any{it["requestId"].asString==r&&it["type"].asString==t})return;Thread.sleep(20)};fail("Missing "+r+" "+t)}
         try {
             val url="http://127.0.0.1:"+server.address.port
-            ok("settings.save",json("profile" to profile(url),"apiKey" to "fixture-key"))
+            ok("settings.save",json("profile" to profile(url)))
             val anth=profile(url).apply{addProperty("id","p2");addProperty("protocol","anthropic-messages")}
-            ok("settings.save",json("profile" to anth,"apiKey" to "fixture-key"))
+            ok("settings.save",json("profile" to anth))
             val sid=ok("chat.new").asJsonObject["id"].asString
+            ok("chat.rename",json("sessionId" to sid,"title" to "Pinned title"))
             val start=json("requestId" to "r1","sessionId" to sid,"profileId" to "p","userMessageId" to "u","prompt" to "question","selection" to selected)
             assertFalse(req("chat.start",start)["ok"].asBoolean)
             val shortcut=json("source" to "shortcut")
@@ -103,6 +110,7 @@ class ChatHostTest {
             assertEquals(selected,ok("context.getSelection",shortcut))
             assertTrue(ok("context.getSelection",shortcut).isJsonNull)
             ok("chat.start",start);waitFor("r1","done")
+            assertEquals("Pinned title",f.history.load(sid)["title"].asString)
             assertTrue(requests[0]["messages"].asJsonArray[0].asJsonObject["content"].asString.contains("val x=1"))
             ok("chat.regenerate",json("requestId" to "r2","sessionId" to sid,"profileId" to "p2"));waitFor("r2","done")
             assertEquals(2,f.history.load(sid)["messages"].asJsonArray.size())
@@ -113,7 +121,6 @@ class ChatHostTest {
             assertFalse(req("settings.list",json("extra" to true))["ok"].asBoolean)
             assertTrue(req("settings.list",JsonObject(),"same")["ok"].asBoolean)
             assertFalse(req("settings.list",JsonObject(),"same")["ok"].asBoolean)
-            assertFalse(Files.readString(f.history.file).contains("fixture-key"))
             assertTrue(core.isAlive())
         }finally{bridge.close();server.stop(0)}
         repeat(100){if(!core.isAlive())return;Thread.sleep(20)};fail("Node child leaked")

@@ -51,8 +51,8 @@ function checkedRequest(input:PrivateChatRequest,protocol:ProviderProtocol):Priv
   try { profile=validateProfile(input.profile); }
   catch { throw new TransportFailure("protocol","Invalid provider profile",false); }
   if (profile.protocol!==protocol) throw new TransportFailure("protocol","Mismatched provider protocol",false);
-  if (typeof input.apiKey!=="string" || !input.apiKey.trim() || /[\u0000-\u001f\u007f]/.test(input.apiKey) || input.apiKey.length>8192) {
-    throw new TransportFailure("auth","API Key is missing or invalid",false);
+  if (typeof input.apiKey!=="string" || (input.apiKey!==""&&!input.apiKey.trim()) || /[\u0000-\u001f\u007f]/.test(input.apiKey) || input.apiKey.length>8192) {
+    throw new TransportFailure("auth","API Key is invalid",false);
   }
   if (!Array.isArray(input.messages) || !input.messages.length ||
       input.messages.some(m=>!m||typeof m.id!=="string"||!m.id||!["user","assistant"].includes(m.role)||typeof m.content!=="string") ||

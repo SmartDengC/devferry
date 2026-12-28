@@ -11,7 +11,7 @@ const fixtures={
   "anthropic-messages":readFileSync(new URL("../../../tests/fixtures/anthropic/chat.sse",import.meta.url),"utf8")
 };
 const request=(id:string,sessionId="session",protocol:ProviderProtocol="openai-chat",baseUrl="http://127.0.0.1:1"):PrivateChatRequest=>({
-  requestId:id,sessionId,apiKey:"fake-key",profile:validateProfile({id:"local",name:"Local",protocol,baseUrl,modelId:"mock"}),
+  requestId:id,sessionId,apiKey:"",profile:validateProfile({id:"local",name:"Local",protocol,baseUrl,modelId:"mock"}),
   messages:buildMessages([],"你好")
 });
 const def=()=>{let resolve!:()=>void; const promise=new Promise<void>(r=>{resolve=r});return {promise,resolve};};

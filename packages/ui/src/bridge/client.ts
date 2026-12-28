@@ -57,7 +57,7 @@ export class BridgeClient {
     if(!pending)return;
     this.pending.delete(value.id);clearTimeout(pending.timer);
     if(value.ok)pending.resolve(value.result);
-    else pending.reject(new Error("Host request failed")); // never echo raw error text or credentials
+    else pending.reject(new Error(value.error==="KEY_REQUIRES_HTTPS"?"KEY_REQUIRES_HTTPS":"Host request failed"));
   }
 }
 export type UiBridge=Pick<BridgeClient,"request"|"subscribe">;

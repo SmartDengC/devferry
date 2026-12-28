@@ -28,7 +28,12 @@ class HostBridge(
                 val result=dispatch(text(m["method"]),m["payload"]?:JsonObject())
                 json("version" to 1,"id" to replyId,"ok" to true,"result" to result)
             }catch(e:Exception){
-                json("version" to 1,"id" to replyId,"ok" to false,"error" to if(e is DamagedHistory)"HISTORY_DAMAGED" else "Host rejected request")
+                val code=when(e){
+                    is DamagedHistory->"HISTORY_DAMAGED"
+                    is InsecureProviderException->"KEY_REQUIRES_HTTPS"
+                    else->"Host rejected request"
+                }
+                json("version" to 1,"id" to replyId,"ok" to false,"error" to code)
             }
         },executor)
     }
@@ -40,7 +45,10 @@ class HostBridge(
         "chat.list"->{fields(payload);history.list()}
         "chat.new"->{fields(payload);history.create()}
         "chat.load"->{val p=fields(payload,"sessionId");history.load(id(p["sessionId"]))}
-        "chat.rename"->{val p=fields(payload,"sessionId","title");val sid=id(p["sessionId"]);val title=text(p["title"],100).trim();require(title.isNotEmpty());history.rename(sid,title)}
+        "chat.rename"->{
+            val p=fields(payload,"sessionId","title");val sid=id(p["sessionId"]);val title=text(p["title"],100).trim()
+            history.rename(sid,title).also{active[sid]?.session?.addProperty("title",title)}
+        }
         "chat.delete"->{val p=fields(payload,"sessionId");val sid=id(p["sessionId"]);require(!active.containsKey(sid));history.delete(sid);json("ok" to true)}
         "chat.start"->begin(fields(payload,"requestId","sessionId","profileId","userMessageId","prompt","selection"),false)
         "chat.regenerate"->begin(fields(payload,"requestId","sessionId","profileId"),true)
@@ -77,7 +85,7 @@ class HostBridge(
                 val desc=json("path" to chosen["path"]).apply{if(chosen.has("language"))add("language",chosen["language"])}
                 content="Selected code ${desc}:\n${chosen["text"].asString}\n\nUser question:\n$prompt"
             }
-            if(messages.size()==0)session.addProperty("title",prompt.trim().take(40))
+            if(messages.size()==0&&session["title"].asString=="新会话")session.addProperty("title",prompt.trim().take(40))
             messages.add(json("id" to uid,"role" to "user","content" to content))
         }
         remember(requests,rid);require(!closed.get());history.save(session);preview=null

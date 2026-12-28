@@ -47,7 +47,7 @@ export function chatReducer(state:ChatState,action:ChatAction):ChatState {
       if(messages.at(-1)?.role!=="user")return state;
     }else{
       if(!action.prompt?.trim()||!action.userId)return state;
-      if(!messages.length)title=action.prompt.trim().slice(0,40);
+      if(!messages.length&&title===emptyChat.title)title=action.prompt.trim().slice(0,40);
       messages.push({id:action.userId,role:"user",content:action.prompt});
     }
     return {...state,messages,title,turn:{requestId:action.requestId,phase:"streaming",text:""}};

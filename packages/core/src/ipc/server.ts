@@ -18,7 +18,7 @@ function request(v:unknown):PrivateChatRequest {
     if(m.role!=="user"&&m.role!=="assistant")throw Error("Invalid role");
     return {id:str(m.id,128),role:m.role,content:str(m.content,MAX_BRIDGE_BYTES)};
   });
-  const apiKey=str(p.apiKey,8192);
+  const apiKey=p.apiKey===""?"":str(p.apiKey,8192);
   if(/[\u0000-\u001f\u007f]/.test(apiKey))throw Error("Invalid key");
   return {requestId:id(p.requestId),sessionId:id(p.sessionId),profile:validateProfile(p.profile),messages,apiKey,
     ...(p.system===undefined?{}:{system:str(p.system,MAX_BRIDGE_BYTES)})};

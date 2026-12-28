@@ -8,6 +8,10 @@ export interface MetadataStore {get(key:string):unknown;update(key:string,value:
 export interface Secrets {get(key:string):PromiseLike<string|undefined>;store(key:string,value:string):PromiseLike<void>;delete(key:string):PromiseLike<void>}
 const PROFILE_KEY="devferry.profiles.v1";
 const secretName=(id:string)=>"devferry.provider.v1."+id;
+export class InsecureProviderError extends Error {}
+function requireSecureKey(profile:ProviderProfile,key?:string){
+  if(key&&new URL(profile.baseUrl).protocol!=="https:")throw new InsecureProviderError();
+}
 export const validId=(value:unknown):value is string=>typeof value==="string"&&/^[a-zA-Z0-9_-]{1,128}$/.test(value);
 function id(value:unknown){if(!validId(value))throw Error("Invalid ID");return value;}
 
@@ -24,7 +28,8 @@ export class ProfileStore {
   async list(){return Promise.all(this.profiles().map(p=>this.publicView(p)));}
   async get(profileId:string){
     const profile=this.profiles().find(p=>p.id===id(profileId));if(!profile)throw Error("Unknown provider");
-    const apiKey=await this.secrets.get(secretName(profile.id));if(!apiKey)throw Error("Missing key");
+    const apiKey=(await this.secrets.get(secretName(profile.id)))??"";
+    requireSecureKey(profile,apiKey);
     return {profile,apiKey};
   }
   async save(input:unknown,key?:unknown){
@@ -33,6 +38,7 @@ export class ProfileStore {
     const all=this.profiles(),old=all.find(p=>p.id===profile.id);
     if(!old&&all.length>=100)throw Error("Too many providers");
     const previous=old?await this.secrets.get(secretName(profile.id)):undefined;
+    requireSecureKey(profile,key??previous);
     // A saved secret may not silently follow a changed endpoint/protocol/proxy.
     if(previous&&key===undefined&&old&&["baseUrl","protocol","proxyMode","proxyUrl"].some(k=>old[k as keyof ProviderProfile]!==profile[k as keyof ProviderProfile]))throw Error("Re-enter key for changed endpoint");
     const next=old?all.map(p=>p.id===profile.id?profile:p):[...all,profile];
@@ -91,6 +97,15 @@ export class HistoryStore {
     const all=await this.read();const s=checkSession(session);await this.write([s,...all.filter(x=>x.id!==s.id)]);return s;
   }
   async create(){return this.save({id:randomUUID(),title:"新会话",messages:[]});}
+  async rename(sessionId:string,title:string):Promise<SessionSummary>{
+    const all=await this.read();
+    const index=all.findIndex(s=>s.id===id(sessionId));
+    if(index<0||!title.trim())throw new Error("Invalid session rename");
+    const summary={id:sessionId,title:title.trim()};
+    all[index]={...all[index],...summary};
+    await this.write(all);
+    return summary;
+  }
   async delete(sessionId:string){
     const all=await this.read();if(!all.some(s=>s.id===id(sessionId)))throw Error("Unknown session");
     await this.write(all.filter(s=>s.id!==sessionId));

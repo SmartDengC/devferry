@@ -52,25 +52,33 @@ const port=()=>new Promise((resolve,reject)=>{const s=net.createServer();s.once(
           await frame.getByLabel("供应商名称").fill("Persistence OpenAI");
           await frame.getByLabel("Base URL").fill("http://127.0.0.1:"+server.address().port);
           await frame.getByLabel("Model ID").fill("fixture");
+          await button("保存供应商").click();await frame.getByText("供应商已保存",{exact:true}).waitFor();
+          await button("新增供应商").click();
+          await frame.getByLabel("供应商名称").fill("Persistence HTTPS key");
+          await frame.getByLabel("Base URL").fill("https://example.test/v1");
+          await frame.getByLabel("Model ID").fill("fixture");
           await frame.getByLabel("API Key").fill("persistence-fixture");
           await button("保存供应商").click();await frame.getByText("供应商已保存",{exact:true}).waitFor();
-          await button("返回聊天").click();await frame.getByLabel("消息",{exact:true}).fill("persist this");
+          await button("返回聊天").click();
+          await frame.getByLabel("模型").selectOption({label:"Persistence OpenAI · fixture"});
+          await frame.getByLabel("消息",{exact:true}).fill("persist this");
           await button("发送").click();await frame.getByText("Persisted IDE answer",{exact:true}).waitFor();
           await until(async()=>(await frame.locator(".turn-status").innerText()).includes("生成完成"),"done");
           await wait(6000);
           console.log("PASS: normal VS Code stored chat and configured provider");
         }else if(mode==="restore"){
           await frame.getByText("Persisted IDE answer",{exact:true}).waitFor();
-          await button("供应商设置").click();await frame.getByText("密钥已配置",{exact:true}).waitFor({timeout:10000});
+          await button("供应商设置").click();await button("Persistence HTTPS key").click();await frame.getByText("密钥已配置",{exact:true}).waitFor({timeout:10000});
           assert.equal(await frame.getByLabel("API Key").inputValue(),"");
-          await button("测试连接").click();await frame.getByText("连接测试通过。",{exact:true}).waitFor();
-          console.log("PASS: actual restart restored local history, metadata and SecretStorage; key still works");
+          await button("Persistence OpenAI").click();await button("测试连接").click();await frame.getByText("连接测试通过。",{exact:true}).waitFor();
+          console.log("PASS: actual restart restored local history, metadata and SecretStorage status and a keyless HTTP connection");
         }else{
           await frame.getByText("从你的模型开始对话",{exact:true}).waitFor();
           assert.equal(await frame.getByText("Persisted IDE answer",{exact:true}).count(),0);
-          await button("供应商设置").click();await frame.getByText("密钥已配置",{exact:true}).waitFor();
-          assert.equal(await frame.getByLabel("Base URL").inputValue(),"http://127.0.0.1:"+server.address().port);
+          await button("供应商设置").click();await button("Persistence HTTPS key").click();await frame.getByText("密钥已配置",{exact:true}).waitFor();
           assert.equal(await frame.getByLabel("API Key").inputValue(),"");
+          await button("Persistence OpenAI").click();
+          assert.equal(await frame.getByLabel("Base URL").inputValue(),"http://127.0.0.1:"+server.address().port);
           await button("测试连接").click();await frame.getByText("连接测试通过。",{exact:true}).waitFor();
           console.log("PASS: different workspace isolated; workspace settings cannot override provider or secret");
         }

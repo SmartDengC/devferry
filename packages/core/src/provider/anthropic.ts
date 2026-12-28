@@ -45,7 +45,7 @@ async function* parseAnthropic(events:AsyncIterable<SseEvent>):AsyncIterable<Pay
 }
 
 export const anthropicAdapter = makeAdapter("anthropic-messages",request=>({
-  headers:{"content-type":"application/json",accept:"text/event-stream","x-api-key":request.apiKey,"anthropic-version":"2023-06-01"},
+  headers:{"content-type":"application/json",accept:"text/event-stream","anthropic-version":"2023-06-01",...(request.apiKey?{"x-api-key":request.apiKey}:{})},
   body:JSON.stringify({
     model:request.profile.modelId,...(request.system!==undefined?{system:request.system}:{}),
     messages:request.messages.map(({role,content})=>({role,content})),

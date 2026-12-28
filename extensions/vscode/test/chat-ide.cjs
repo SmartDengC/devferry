@@ -50,14 +50,13 @@ exports.run=async()=>{
       await frame.getByLabel("协议").selectOption(protocol);
       await frame.getByLabel("Base URL").fill(url);
       await frame.getByLabel("Model ID").fill("fixture-model");
-      await frame.getByLabel("API Key").fill("only-ide-mock-key");
       await button("保存供应商").click();
       await frame.getByText("供应商已保存",{exact:true}).waitFor();
       assert.equal(await frame.getByLabel("API Key").inputValue(),"");
     };
     await fill("IDE OpenAI","openai-chat");
     await button("测试连接").click();await frame.getByText("连接测试通过。",{exact:true}).waitFor();
-    assert.equal(requests[0].headers.authorization,"Bearer only-ide-mock-key");
+    assert.equal(requests[0].headers.authorization,undefined);
     assert.ok(requests[0].body.max_tokens<=8);
     await button("新增供应商").click();await fill("IDE Anthropic","anthropic-messages");
     await button("返回聊天").click();
@@ -79,7 +78,7 @@ exports.run=async()=>{
     await frame.getByLabel("消息",{exact:true}).fill("selected code question");
     await button("发送").click();
     await until(async()=> (await status()).includes("生成完成"),"Anthropic completion");
-    assert.equal(requests[2].headers["x-api-key"],"only-ide-mock-key");
+    assert.equal(requests[2].headers["x-api-key"],undefined);
     assert.ok(requests[2].body.messages.at(-1).content.includes("const demo"));
     slow=true;
     await frame.getByLabel("模型").selectOption({label:"IDE OpenAI · fixture-model"});
@@ -106,7 +105,7 @@ exports.run=async()=>{
     await button("供应商设置").click();
     await button("IDE OpenAI").click();
     await frame.getByLabel("代理模式").selectOption("explicit");await frame.getByLabel("HTTP 代理 URL").fill(proxy.url);
-    await frame.getByLabel("API Key").fill("only-ide-mock-key");await button("保存供应商").click();
+    await button("保存供应商").click();
     await frame.getByText("供应商已保存",{exact:true}).waitFor();
     await button("测试连接").click();await frame.getByText("连接测试通过。",{exact:true}).waitFor();assert.ok(proxy.count()>0);
     await proxy.close();await button("返回聊天").click();

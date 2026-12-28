@@ -157,6 +157,10 @@ it("renames a session inline and cancels on Escape",async()=>{
     await waitFor(()=>expect(screen.getByRole("heading",{name:"溢出检查讨论"})).toBeInTheDocument());
     expect(screen.getByRole("button",{name:"溢出检查讨论"})).toBeInTheDocument();
     expect(app.seen.some(x=>x.method==="chat.rename"&&JSON.stringify(x.payload).includes("溢出检查讨论"))).toBe(true);
+    fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"first question"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText("生成完成");
+    expect(screen.getByRole("heading",{name:"溢出检查讨论"})).toBeInTheDocument();
   }finally{app.close();}
 });
 
@@ -196,7 +200,15 @@ it("quotes selected reply text into prompt via context menu and Cmd/Ctrl+L",asyn
 
     selectReply("流式响应演示");
     fireEvent.contextMenu(replyEl);
-    fireEvent.click(screen.getByRole("menuitem",{name:/引用到提问/}));
+    const actions=screen.getByRole("group",{name:"选中内容操作"});
+    const quote=screen.getByRole("button",{name:/引用到提问/});
+    expect(quote).toHaveFocus();
+    fireEvent.keyDown(quote,{key:"Escape"});
+    expect(actions).not.toBeInTheDocument();
+    expect(screen.getByRole("log",{name:"对话消息"})).toHaveFocus();
+    selectReply("流式响应演示");
+    fireEvent.contextMenu(replyEl);
+    fireEvent.click(screen.getByRole("button",{name:/引用到提问/}));
     expect(input).toHaveValue("> 流式响应演示\n\n");
 
     selectReply("流式响应演示");

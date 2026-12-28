@@ -52,15 +52,15 @@ export function createMockHost(options:MockOptions={}) {
     const p=object(raw.profile);
     const id=text(p.id),name=text(p.name),baseUrl=text(p.baseUrl),modelId=text(p.modelId);
     if(p.protocol!=="openai-chat"&&p.protocol!=="anthropic-messages")throw Error("Invalid protocol");
-    let url:URL;try{url=new URL(baseUrl);}catch{throw Error("Invalid URL");}
+    let url:URL;try{url=new URL(baseUrl);}catch{throw new Error("Invalid URL");}
     if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol))throw Error("Invalid URL");
     if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw Error("Invalid proxy");
     let proxyUrl:string|undefined;
     if(p.proxyMode==="explicit"){const proxy=new URL(text(p.proxyUrl));if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash)throw Error("Invalid proxy");proxyUrl=proxy.origin;}
     const maxOutputTokens=Number(p.maxOutputTokens),timeoutMs=Number(p.timeoutMs);
     if(!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>1000000||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000)throw Error("Invalid limits");
-    return {id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),
-      hasKey:Boolean(typeof raw.apiKey==="string"&&raw.apiKey.trim())||Boolean(profiles.find(x=>x.id===id)?.hasKey)};
+    const hasKey=Boolean(typeof raw.apiKey==="string"&&raw.apiKey.trim())||Boolean(profiles.find(x=>x.id===id)?.hasKey);
+    return {id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),hasKey};
   }
   function schedule(run:Active) {
     run.timer=setTimeout(()=>{
@@ -82,8 +82,8 @@ export function createMockHost(options:MockOptions={}) {
   }
   function begin(payload:unknown,regenerate:boolean) {
     const p=object(payload) as unknown as ChatStartPayload|ChatRegeneratePayload;
-    const s=current(p.sessionId),selected=profile(p.profileId);
-    if(!selected.hasKey||active.has(s.id))throw Error("Cannot start");
+    const s=current(p.sessionId);profile(p.profileId);
+    if(active.has(s.id))throw new Error("Cannot start");
     const requestId=text(p.requestId);
     if([...active.values()].some(x=>x.requestId===requestId))throw Error("Duplicate request");
     if(regenerate) {
@@ -97,7 +97,7 @@ export function createMockHost(options:MockOptions={}) {
         const selection=object(start.selection);
         content=`Selected code ${JSON.stringify({path:text(selection.path),...(typeof selection.language==="string"?{language:selection.language}:{})})}:\n${text(selection.text)}\n\nUser question:\n${prompt}`;
       }
-      if(!s.messages.length)s.title=prompt.trim().slice(0,40);
+      if(!s.messages.length&&s.title==="新会话")s.title=prompt.trim().slice(0,40);
       s.messages.push({id:text(start.userMessageId),role:"user",content});
     }
     const run:Active={requestId,sessionId:s.id,index:0,text:"",parts:[
@@ -121,17 +121,20 @@ export function createMockHost(options:MockOptions={}) {
         case "settings.list":result=profiles.map(p=>({...p}));break;
         case "settings.save":{
           const saved=safeProfile(payload);const index=profiles.findIndex(x=>x.id===saved.id);
+          if(saved.hasKey&&/^http:/i.test(saved.baseUrl)){
+            emit({version:1,id:message.id,ok:false,error:"KEY_REQUIRES_HTTPS"});return;
+          }
           if(index<0)profiles.push(saved);else profiles[index]=saved;
           result={...saved};break;
         }
         case "settings.delete":{const id=text(object(payload).id);const index=profiles.findIndex(p=>p.id===id);if(index>=0)profiles.splice(index,1);result={ok:true};break;}
-        case "settings.test":{if(!profile(object(payload).id).hasKey)throw Error("Missing key");result={message:"Mock 连接测试通过（未调用模型）"};break;}
+        case "settings.test":{profile(object(payload).id);result={message:"Mock 连接测试通过（未调用模型）"};break;}
         case "chat.list":result=summaries();break;
         case "chat.new":result=cloneSession(newSession());break;
         case "chat.load":result=cloneSession(current(object(payload).sessionId));break;
         case "chat.rename":{
           const p=object(payload),s=current(p.sessionId),title=text(p.title).trim();
-          if(title.length>100)throw Error("Title too long");
+          if(title.length>100)throw new Error("Title too long");
           s.title=title;result={id:s.id,title:s.title};break;
         }
         case "chat.delete":{const s=current(object(payload).sessionId);if(active.has(s.id))throw Error("Active session");sessions.delete(s.id);result={ok:true};break;}
