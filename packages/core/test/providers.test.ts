@@ -101,3 +101,28 @@ describe("real loopback model adapters",()=>{
     expect(JSON.stringify(events)).not.toContain("fake-key");
   });
 });
+
+it("does not display deltas from an Anthropic block after it has stopped",async()=>{
+  const response=anthropic("content_block_start",{index:1,content_block:{type:"thinking"}})+
+    anthropic("content_block_stop",{index:1})+
+    anthropic("content_block_delta",{index:1,delta:{type:"text_delta",text:"late private text"}})+
+    anthropic("content_block_start",{index:2,content_block:{type:"text",text:""}})+
+    anthropic("content_block_delta",{index:2,delta:{type:"text_delta",text:"public"}})+
+    anthropic("content_block_stop",{index:2})+
+    anthropic("content_block_delta",{index:2,delta:{type:"text_delta",text:"late public text"}})+
+    anthropic("message_delta",{delta:{stop_reason:"end_turn"}})+anthropic("message_stop");
+  const {events}=await run("anthropic-messages",response);
+  expect(deltas(events)).toEqual(["public"]);
+});
+it("invalid credentials are rejected locally, without HTTP or leaking them",async()=>{
+  let calls=0;const m=await mockServer((_req,res)=>{calls++;res.end();});
+  try {
+    for(const protocol of ["openai-chat","anthropic-messages"] as const) {
+      const r={...request(m.url.href,protocol),apiKey:"fake-key\r\nInjected: x"};
+      const events=await collect(createProvider(protocol).stream(r,new AbortController().signal));
+      expect(events).toEqual([expect.objectContaining({type:"error",category:"auth"})]);
+      expect(JSON.stringify(events)).not.toContain("fake-key");
+    }
+    expect(calls).toBe(0);
+  } finally {await m.close();}
+});

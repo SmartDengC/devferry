@@ -3,3 +3,7 @@ import { makePong, makeReady, type SmokeReply } from "@assistant/protocol";
 export function handleSmoke(input: unknown): SmokeReply | null {
   return makePong(input) ?? makeReady(input);
 }
+
+export * from "./provider";
+export * from "./session/chatController";
+export * from "./session/history";

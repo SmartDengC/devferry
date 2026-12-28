@@ -17,7 +17,7 @@ async function* parseAnthropic(events:AsyncIterable<SseEvent>):AsyncIterable<Pay
       return;
     }
     const index=typeof obj.index==="number"&&Number.isSafeInteger(obj.index)&&obj.index>=0?obj.index:undefined;
-    if(type==="content_block_start"&&index!==undefined) {
+    if(type==="content_block_start"&&index!==undefined&&!blocks.has(index)) {
       const block=asRecord(obj.content_block);
       if(typeof block?.type==="string") blocks.set(index,block.type);
       if(!reason&&block?.type==="text"&&typeof block.text==="string"&&block.text) yield {type:"delta",text:block.text};
@@ -26,7 +26,8 @@ async function* parseAnthropic(events:AsyncIterable<SseEvent>):AsyncIterable<Pay
       const delta=asRecord(obj.delta), blockType=blocks.get(index);
       if((blockType===undefined||blockType==="text")&&delta?.type==="text_delta"&&typeof delta.text==="string"&&delta.text) yield {type:"delta",text:delta.text};
     }
-    if(type==="content_block_stop"&&index!==undefined) blocks.delete(index);
+    // Keep closed indices so a late or malformed delta cannot become an untyped text block.
+    if(type==="content_block_stop"&&index!==undefined) blocks.set(index,"closed");
     if(type==="message_delta") {
       const delta=asRecord(obj.delta);
       if(typeof delta?.stop_reason==="string"&&delta.stop_reason) reason=delta.stop_reason;
