@@ -11,6 +11,7 @@
     "test:stdio": "node scripts/test-stdio.cjs"
   },
   "dependencies": {
-    "@assistant/protocol": "workspace:*"
+    "@assistant/protocol": "workspace:*",
+    "undici": "7.30.5"
   }
 }
