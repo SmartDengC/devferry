@@ -1,0 +1,164 @@
+import {
+  type ChatEvent,type ErrorCategory,type ChatStartPayload,type ChatRegeneratePayload,type HostMethod,
+  type ProviderProfile,type PublicProviderProfile,type RequestEnvelope,
+  type ResponseEnvelope,type SelectionContext,type SessionSnapshot,type SettingsSavePayload
+} from "@assistant/protocol";
+import { newId,type Transport } from "./client";
+
+interface MockOptions {
+  delayMs?:number;
+  /** Synthetic failure scenario for component tests; not a real provider call. */
+  errorCategory?:ErrorCategory;
+  clipboard?:(text:string)=>Promise<void>;
+  /** Testing/diagnostics only, sanitized before callback. */
+  onRequest?:(method:HostMethod,payload:unknown)=>void;
+}
+type Active={requestId:string;sessionId:string;timer?:ReturnType<typeof setTimeout>;index:number;parts:string[];text:string};
+const MOCK_SELECTION:SelectionContext={path:"demo/Example.ts",text:"const example = 42;\n",language:"typescript"};
+const profilesDefault:PublicProviderProfile[]=[
+  {id:"mock-openai",name:"OpenAI Demo",protocol:"openai-chat",baseUrl:"https://example.test/v1",modelId:"mock-gpt",maxOutputTokens:4096,timeoutMs:60000,proxyMode:"direct",hasKey:true},
+  {id:"mock-anthropic",name:"Anthropic Demo",protocol:"anthropic-messages",baseUrl:"https://example.test/v1",modelId:"mock-claude",maxOutputTokens:4096,timeoutMs:60000,proxyMode:"direct",hasKey:true}
+];
+const cloneSession=(s:SessionSnapshot):SessionSnapshot=>({...s,messages:s.messages.map(m=>({...m}))});
+function object(value:unknown):Record<string,unknown> {
+  if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Invalid mock payload");
+  return value as Record<string,unknown>;
+}
+function text(value:unknown):string {
+  if(typeof value!=="string"||!value.trim())throw new Error("Invalid mock field");
+  return value;
+}
+/** Only simulated data. Never imports Node/Core, calls a model, or retains a Key. */
+export function createMockHost(options:MockOptions={}) {
+  const profiles=profilesDefault.map(p=>({...p}));
+  const sessions=new Map<string,SessionSnapshot>();
+  const active=new Map<string,Active>();
+  const listeners=new Set<(value:unknown)=>void>();
+  const delay=options.delayMs??110;
+  let closed=false;
+  const emit=(value:unknown)=>{if(!closed)for(const listener of [...listeners])listener(value);};
+  const event=(value:ChatEvent)=>emit({version:1,id:newId(),method:"chat.event",payload:value});
+  function newSession() {
+    const session:SessionSnapshot={id:newId(),title:"新会话",messages:[]};
+    sessions.set(session.id,session);
+    return session;
+  }
+  newSession();
+  const current=(id:unknown)=>{const session=sessions.get(text(id));if(!session)throw new Error("Unknown session");return session;};
+  function profile(id:unknown){const result=profiles.find(p=>p.id===id);if(!result)throw new Error("Unknown profile");return result;}
+  function summaries(){return [...sessions.values()].reverse().map(({id,title})=>({id,title}));}
+  function safeProfile(payload:unknown):PublicProviderProfile {
+    const raw=object(payload) as unknown as SettingsSavePayload;
+    const p=object(raw.profile);
+    const id=text(p.id),name=text(p.name),baseUrl=text(p.baseUrl),modelId=text(p.modelId);
+    if(p.protocol!=="openai-chat"&&p.protocol!=="anthropic-messages")throw Error("Invalid protocol");
+    let url:URL;try{url=new URL(baseUrl);}catch{throw Error("Invalid URL");}
+    if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol)||
+      (url.protocol==="http:"&&!["localhost","127.0.0.1","[::1]"].includes(url.hostname)))throw Error("Invalid URL");
+    if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw Error("Invalid proxy");
+    let proxyUrl:string|undefined;
+    if(p.proxyMode==="explicit"){const proxy=new URL(text(p.proxyUrl));if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash)throw Error("Invalid proxy");proxyUrl=proxy.origin;}
+    const maxOutputTokens=Number(p.maxOutputTokens),timeoutMs=Number(p.timeoutMs);
+    if(!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>1000000||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000)throw Error("Invalid limits");
+    return {id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),
+      hasKey:Boolean(typeof raw.apiKey==="string"&&raw.apiKey.trim())||Boolean(profiles.find(x=>x.id===id)?.hasKey)};
+  }
+  function schedule(run:Active) {
+    run.timer=setTimeout(()=>{
+      if(closed||active.get(run.sessionId)!==run)return;
+      const identity={requestId:run.requestId,sessionId:run.sessionId};
+      if(options.errorCategory&&run.index>=1){
+        active.delete(run.sessionId);event({...identity,type:"error",category:options.errorCategory,message:"Mock error",retryable:options.errorCategory!=="auth"});return;
+      }
+      if(run.index<run.parts.length){
+        const piece=run.parts[run.index++];run.text+=piece;event({...identity,type:"delta",text:piece});schedule(run);
+      }else{
+        const session=current(run.sessionId);
+        session.messages.push({id:run.requestId+":assistant",role:"assistant",content:run.text});
+        active.delete(run.sessionId);
+        event({...identity,type:"usage",inputTokens:24,outputTokens:64});
+        event({...identity,type:"done",reason:"stop"});
+      }
+    },delay);
+  }
+  function begin(payload:unknown,regenerate:boolean) {
+    const p=object(payload) as unknown as ChatStartPayload|ChatRegeneratePayload;
+    const s=current(p.sessionId),selected=profile(p.profileId);
+    if(!selected.hasKey||active.has(s.id))throw Error("Cannot start");
+    const requestId=text(p.requestId);
+    if([...active.values()].some(x=>x.requestId===requestId))throw Error("Duplicate request");
+    if(regenerate) {
+      if(s.messages.at(-1)?.role==="assistant")s.messages.pop();
+      if(s.messages.at(-1)?.role!=="user")throw Error("No message to regenerate");
+    }else{
+      const start=p as ChatStartPayload;
+      const prompt=text(start.prompt);
+      let content=prompt;
+      if(start.selection){
+        const selection=object(start.selection);
+        content=`Selected code ${JSON.stringify({path:text(selection.path),...(typeof selection.language==="string"?{language:selection.language}:{})})}:\n${text(selection.text)}\n\nUser question:\n${prompt}`;
+      }
+      if(!s.messages.length)s.title=prompt.trim().slice(0,40);
+      s.messages.push({id:text(start.userMessageId),role:"user",content});
+    }
+    const run:Active={requestId,sessionId:s.id,index:0,text:"",parts:[
+      "**流式响应演示**\n\n","正在通过共享 Chat 界面接收模拟数据。\n\n",
+      "这是本地 Mock Host，不会调用真实模型。\n\n",
+      "示例代码：\n\n```typescript\n","const answer = 42;\n","```\n\n",
+      "你可以切换模型、停止生成，或者开启新的会话。"
+    ]};
+    active.set(s.id,run);schedule(run);return {accepted:true};
+  }
+  async function handle(message:RequestEnvelope) {
+    const payload=message.payload??{};
+    try{
+      // Never allow a credential-bearing request to reach diagnostics.
+      if(message.method==="settings.save"){
+        const p=object(payload);
+        options.onRequest?.(message.method,{profile:safeProfile(payload),hasKey:typeof p.apiKey==="string"&&Boolean(p.apiKey)});
+      }else options.onRequest?.(message.method,payload);
+      let result:unknown;
+      switch(message.method){
+        case "settings.list":result=profiles.map(p=>({...p}));break;
+        case "settings.save":{
+          const saved=safeProfile(payload);const index=profiles.findIndex(x=>x.id===saved.id);
+          if(index<0)profiles.push(saved);else profiles[index]=saved;
+          result={...saved};break;
+        }
+        case "settings.delete":{const id=text(object(payload).id);const index=profiles.findIndex(p=>p.id===id);if(index>=0)profiles.splice(index,1);result={ok:true};break;}
+        case "settings.test":{if(!profile(object(payload).id).hasKey)throw Error("Missing key");result={message:"Mock 连接测试通过（未调用模型）"};break;}
+        case "chat.list":result=summaries();break;
+        case "chat.new":result=cloneSession(newSession());break;
+        case "chat.load":result=cloneSession(current(object(payload).sessionId));break;
+        case "chat.delete":{const s=current(object(payload).sessionId);if(active.has(s.id))throw Error("Active session");sessions.delete(s.id);result={ok:true};break;}
+        case "chat.start":result=begin(payload,false);break;
+        case "chat.regenerate":result=begin(payload,true);break;
+        case "chat.cancel":{
+          const p=object(payload),run=active.get(text(p.sessionId));
+          if(run&&run.requestId===p.requestId){clearTimeout(run.timer);active.delete(run.sessionId);event({type:"canceled",requestId:run.requestId,sessionId:run.sessionId});}
+          result={ok:true};break;
+        }
+        case "context.getSelection":result={...MOCK_SELECTION};break;
+        case "clipboard.copy":{
+          const value=text(object(payload).text);
+          if(options.clipboard)await options.clipboard(value);
+          else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);
+          else throw Error("Clipboard unavailable");
+          result={ok:true};break;
+        }
+      }
+      const reply:ResponseEnvelope={version:1,id:message.id,ok:true,result};emit(reply);
+    }catch{
+      const reply:ResponseEnvelope={version:1,id:message.id,ok:false,error:"Mock host rejected request"};emit(reply);
+    }
+  }
+  const transport:Transport={
+    send(message){queueMicrotask(()=>{if(!closed)void handle(message);});},
+    subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);}
+  };
+  return {
+    transport,
+    snapshot:()=>({profiles:profiles.map(p=>({...p})),sessions:[...sessions.values()].map(cloneSession)}),
+    dispose(){closed=true;listeners.clear();for(const a of active.values())clearTimeout(a.timer);active.clear();sessions.clear();profiles.length=0;}
+  };
+}
