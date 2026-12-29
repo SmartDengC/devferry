@@ -36,15 +36,14 @@ describe("P3 host",()=>{
     const f=await fixture();const saved=await f.ok("settings.save",{profile,apiKey:"fixture-secret"});
     expect(saved.hasKey).toBe(true);expect(JSON.stringify(saved)).not.toContain("fixture-secret");
     expect(JSON.stringify([...f.values])).not.toContain("fixture-secret");expect([...f.keys.values()]).toEqual(["fixture-secret"]);
-    const insecure={...profile,baseUrl:"http://127.0.0.1:1"};
-    expect(await f.req("settings.save",{profile:insecure,apiKey:"other-secret"})).toMatchObject({ok:false,error:"KEY_REQUIRES_HTTPS"});
-    expect(await f.req("settings.save",{profile:insecure})).toMatchObject({ok:false,error:"KEY_REQUIRES_HTTPS"});
-    const metadataKey=[...f.values.keys()][0];
-    f.values.set(metadataKey,[insecure]); // An existing HTTP profile can still have a key from prior releases.
-    expect(await f.req("settings.test",{id:profile.id})).toMatchObject({ok:false,error:"KEY_REQUIRES_HTTPS"});
-    expect(await f.ok("settings.list")).toEqual([{...insecure,hasKey:true}]);
-    expect([...f.keys.values()]).toEqual(["fixture-secret"]);
-    f.values.set(metadataKey,[profile]);
+    const httpProfile={...profile,baseUrl:"http://gateway.example:15000/api/v1"};
+    expect((await f.req("settings.save",{profile:httpProfile})).ok).toBe(false);
+    expect(await f.ok("settings.save",{profile:httpProfile,apiKey:"fixture-secret"}))
+      .toEqual({...httpProfile,hasKey:true});
+    expect((await f.store.get(profile.id)).apiKey).toBe("fixture-secret");
+    expect(await f.ok("settings.save",{profile:httpProfile})).toEqual({...httpProfile,hasKey:true});
+    expect(JSON.stringify([...f.values])).not.toContain("fixture-secret");
+    await f.ok("settings.save",{profile,apiKey:"fixture-secret"});
     await f.ok("settings.save",{profile:{...profile,name:"renamed"}});expect([...f.keys.values()]).toEqual(["fixture-secret"]);
     expect((await f.req("settings.save",{profile:{...profile,baseUrl:"https://other.test"}})).ok).toBe(false);
     await f.ok("settings.save",{profile,apiKey:"new-secret"});expect([...f.keys.values()]).toEqual(["new-secret"]);
@@ -88,6 +87,19 @@ describe("P3 host",()=>{
     expect(await host.handle({version:1,id:"selection",method:"context.getSelection",payload:{}})).toMatchObject({ok:true,result:null});
     host.dispose();
   });
+  it("uses the captured shortcut selection after the editor has lost focus",async()=>{
+    const f=await fixture();
+    let captured:typeof f.selection|null=f.selection;
+    const host=new HostBridge(f.store,f.history,()=>null,async()=>{},()=>{},()=>{
+      const selection=captured;captured=null;return selection;
+    });
+    const take=(id:string)=>host.handle({version:1,id,method:"context.getSelection",payload:{source:"shortcut"}});
+    try{
+      expect(await take("first")).toMatchObject({ok:true,result:f.selection});
+      expect(await take("second")).toMatchObject({ok:true,result:null});
+      expect(await f.history.list()).toEqual([]);
+    }finally{host.dispose();}
+  });
   it("uses actual Core SSE for both protocols, only explicit selection, persists complete turns and cancel",async()=>{
     const f=await fixture();const requests:any[]=[];
     let slow=false;
@@ -106,7 +118,7 @@ describe("P3 host",()=>{
     await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
     try{
       const baseUrl="http://127.0.0.1:"+(server.address() as any).port;
-      await f.ok("settings.save",{profile:{...profile,baseUrl}});
+      await f.ok("settings.save",{profile:{...profile,baseUrl},apiKey:"fixture-http-key"});
       await f.ok("settings.save",{profile:{...profile,baseUrl,id:"p2",protocol:"anthropic-messages"}});
       const s=await f.ok("chat.new");
       await f.ok("chat.rename",{sessionId:s.id,title:"Before first turn"});
@@ -119,7 +131,7 @@ describe("P3 host",()=>{
       const first=await f.ok("chat.load",{sessionId:s.id});
       expect(first.messages.map((m:any)=>m.role)).toEqual(["user","assistant"]);
       expect(first.title).toBe("Before first turn");
-      expect(requests[0].headers.authorization).toBeUndefined();
+      expect(requests[0].headers.authorization).toBe("Bearer fixture-http-key");
       await f.ok("chat.regenerate",{sessionId:s.id,profileId:"p2",requestId:"r2"});
       await waitFor(()=>f.events.some(e=>e.requestId==="r2"&&e.type==="done"));
       expect(requests[1].headers["x-api-key"]).toBeUndefined();
@@ -132,6 +144,7 @@ describe("P3 host",()=>{
       const saved=await f.ok("chat.load",{sessionId:s.id});expect(saved.messages).toHaveLength(3);
       expect(saved.messages.at(-1).content).toBe("second");expect(requests[2].body.messages.at(-1).content).toBe("second");
       slow=false;expect((await f.ok("settings.test",{id:"p1"})).message).toBeTruthy();
+      expect(requests[3].headers.authorization).toBe("Bearer fixture-http-key");
       expect(requests[3].body.max_tokens).toBeLessThanOrEqual(8);
     }finally{f.host.dispose();server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
   });

@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {ChatController,buildMessages,regenerateHistory} from "@assistant/core";
 import {parseEnvelope,type ChatEvent,type ChatStatusResult,type ChatTerminal,type SelectionContext,type RequestEnvelope,type ResponseEnvelope,type SessionSnapshot} from "@assistant/protocol";
-import {HistoryStore,ProfileStore,HistoryDamagedError,HistoryBusyError,HistoryConflictError,SessionLimitError,InsecureProviderError,validId,MAX_SESSION} from "./storage";
+import {HistoryStore,ProfileStore,HistoryDamagedError,HistoryBusyError,HistoryConflictError,SessionLimitError,validId,MAX_SESSION} from "./storage";
 
 function fields(input:unknown,allowed:string[]):Record<string,unknown>{
   if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!allowed.includes(k)))throw Error("Invalid payload");
@@ -29,7 +29,7 @@ export class HostBridge {
   private connectionTest?:string;
   constructor(private readonly profiles:ProfileStore,private readonly history:HistoryStore,
     private readonly getSelection:()=>SelectionContext|null,private readonly copy:(text:string)=>PromiseLike<void>,
-    private readonly emit:(event:ChatEvent)=>void){}
+    private readonly emit:(event:ChatEvent)=>void,private readonly takeShortcutSelection:()=>SelectionContext|null=()=>null){}
   private serial<T>(fn:()=>Promise<T>):Promise<T>{
     const next=this.queue.then(fn);this.queue=next.catch(()=>undefined);return next;
   }
@@ -60,7 +60,6 @@ export class HostBridge {
       else if(error instanceof HistoryBusyError)code="HISTORY_BUSY";
       else if(error instanceof HistoryConflictError)code="HISTORY_CONFLICT";
       else if(error instanceof SessionLimitError)code="SESSION_LIMIT";
-      else if(error instanceof InsecureProviderError)code="KEY_REQUIRES_HTTPS";
       return {version:1,id:replyId,ok:false,error:code};
     }
   }
@@ -93,7 +92,14 @@ export class HostBridge {
         this.core.cancel(run.requestId);return {ok:true};
       }
       case "context.getSelection":{
-        fields(payload,[]);const value=this.getSelection();this.preview=value?selection(value):undefined;return this.preview??null;
+        const p=fields(payload,["source"]);
+        if(Object.hasOwn(p,"source")){
+          if(p.source!=="shortcut")throw Error("Invalid selection source");
+          const captured=this.takeShortcutSelection();
+          if(!captured)return null;
+          this.preview=selection(captured);return this.preview;
+        }
+        const value=this.getSelection();this.preview=value?selection(value):undefined;return this.preview??null;
       }
       case "clipboard.copy":{
         const p=fields(payload,["text"]);await this.copy(string(p.text,512*1024));return {ok:true};

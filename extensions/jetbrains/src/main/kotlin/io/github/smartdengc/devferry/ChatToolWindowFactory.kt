@@ -10,6 +10,8 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ide.ui.LafManagerListener
+import com.intellij.openapi.editor.colors.EditorColorsListener
+import com.intellij.openapi.editor.colors.EditorColorsManager
 import com.intellij.ui.JBColor
 import com.intellij.ui.content.ContentFactory
 import com.intellij.ui.jcef.*
@@ -18,6 +20,7 @@ import org.cef.browser.CefFrame
 import org.cef.handler.CefRequestHandlerAdapter
 import org.cef.network.CefRequest
 import java.awt.BorderLayout
+import java.awt.Color
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.*
@@ -73,10 +76,12 @@ class ChatToolWindowFactory:ToolWindowFactory {
         }
         fun notifyTheme(){
             val theme=if(JBColor.isBright())"light" else "dark"
-            execute("window.dispatchEvent(new CustomEvent('devferry:theme',{detail:'$theme'}))")
+            val vars=gson.toJson(readIdeaThemeVars(theme=="dark"))
+            execute("(()=>{const r=document.documentElement;const v=$vars;for(const [k,val] of Object.entries(v))r.style.setProperty(k,val);window.dispatchEvent(new CustomEvent('devferry:theme',{detail:'$theme'}))})()")
         }
         project.messageBus.connect(lifetime).subscribe(ChatSelectionListener.TOPIC,ChatSelectionListener{notifySelection()})
         ApplicationManager.getApplication().messageBus.connect(lifetime).subscribe(LafManagerListener.TOPIC,LafManagerListener{if(chatReady.get())notifyTheme()})
+        ApplicationManager.getApplication().messageBus.connect(lifetime).subscribe(EditorColorsManager.TOPIC,EditorColorsListener{if(chatReady.get())notifyTheme()})
         val bridge=HostBridge(settings.store,history,core,{source.get()},{source.copy(it)},
             {post(json("version" to 1,"id" to uuid(),"method" to "chat.event","payload" to it))},selectionInbox::take)
         Disposer.register(lifetime){
@@ -110,4 +115,67 @@ class ChatToolWindowFactory:ToolWindowFactory {
         }catch(_:Exception){panel.add(JLabel("DevFerry UI 资源不可用，请重新构建插件。"),BorderLayout.CENTER)}
     }
     private fun resourceText(name:String)=javaClass.classLoader.getResourceAsStream(name)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}?:error("Missing bundled resource")
+}
+
+internal fun readIdeaThemeVars(isDark:Boolean):Map<String,String> {
+    fun hex(c:Color)=String.format("#%02x%02x%02x",c.red,c.green,c.blue)
+    fun mix(a:Color,b:Color,ratio:Double):Color {
+        val r=ratio.coerceIn(0.0,1.0)
+        return Color(
+            (a.red*(1-r)+b.red*r).toInt().coerceIn(0,255),
+            (a.green*(1-r)+b.green*r).toInt().coerceIn(0,255),
+            (a.blue*(1-r)+b.blue*r).toInt().coerceIn(0,255)
+        )
+    }
+    fun pick(vararg keys:String,fallback:Color):Color {
+        for(k in keys)UIManager.getColor(k)?.let{return it}
+        return fallback
+    }
+    val scheme=runCatching{EditorColorsManager.getInstance().globalScheme}.getOrNull()
+    val panelFallback=if(isDark)Color(0x1e1f22) else Color(0xffffff)
+    val bgFallback=if(isDark)Color(0x25272b) else Color(0xf0f2f5)
+    val inkFallback=if(isDark)Color(0xdfe1e5) else Color(0x1e2024)
+    val accentFallback=Color(0x3574f0)
+
+    val bg=pick("ToolWindow.Header.background","MainToolbar.background","Panel.background",fallback=bgFallback)
+    val panel=pick("EditorPane.background","Panel.background",fallback=scheme?.defaultBackground?:panelFallback)
+    val ink=pick("Label.foreground","Panel.foreground",fallback=scheme?.defaultForeground?:inkFallback)
+    val muted=pick("Label.infoForeground","Component.infoForeground",fallback=mix(ink,panel,0.42))
+    val border=pick("Component.borderColor","Group.separatorColor","Borders.color",fallback=mix(ink,bg,0.82))
+    val borderStrong=pick("Component.disabledBorderColor","Borders.ContrastBorderColor","Component.borderColor",fallback=mix(ink,bg,0.70))
+    val accent=pick("Button.default.startBackground","Component.focusColor","Link.activeForeground",fallback=accentFallback)
+    val accentHover=pick("Button.default.endBackground",fallback=mix(accent,if(isDark)Color.WHITE else Color.BLACK,0.12))
+    val onAccent=pick("Button.default.foreground",fallback=Color.WHITE)
+    val surface=if(hex(bg)==hex(panel))mix(panel,ink,if(isDark)0.05 else 0.03) else bg
+    val hover=pick("List.hoverBackground","ActionButton.hoverBackground",fallback=mix(bg,ink,0.08))
+    val accentSoft=mix(panel,accent,if(isDark)0.24 else 0.12)
+    val error=pick("Label.errorForeground","Component.errorFocusColor",fallback=if(isDark)Color(0xf75464) else Color(0xdb3b4b))
+    val success=pick("Actions.Green",fallback=if(isDark)Color(0x57965c) else Color(0x369650))
+    val code=scheme?.defaultBackground?:panel
+    val codeInk=scheme?.defaultForeground?:ink
+    val scrollbar=pick("ScrollBar.Mac.thumbColor","ScrollBar.thumbColor",fallback=borderStrong)
+    val tabInactive=if(isDark)hex(mix(bg,Color.WHITE,0.05)) else hex(mix(bg,Color.BLACK,0.04))
+
+    return linkedMapOf(
+        "--bg" to hex(bg),
+        "--panel" to hex(panel),
+        "--surface" to hex(surface),
+        "--hover" to hex(hover),
+        "--border" to hex(border),
+        "--border-strong" to hex(borderStrong),
+        "--ink" to hex(ink),
+        "--muted" to hex(muted),
+        "--accent" to hex(accent),
+        "--accent-hover" to hex(accentHover),
+        "--accent-soft" to hex(accentSoft),
+        "--on-accent" to hex(onAccent),
+        "--strong" to hex(accent),
+        "--error" to hex(error),
+        "--success" to hex(success),
+        "--code" to hex(code),
+        "--code-ink" to hex(codeInk),
+        "--code-border" to hex(border),
+        "--tab-inactive" to tabInactive,
+        "--scrollbar" to hex(scrollbar),
+    )
 }

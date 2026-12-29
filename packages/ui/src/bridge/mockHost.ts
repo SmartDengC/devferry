@@ -13,11 +13,7 @@ interface MockOptions {
   /** Testing/diagnostics only, sanitized before callback. */
   onRequest?:(method:HostMethod,payload:unknown)=>void;
 }
-class InsecureMockProvider extends Error {}
 
-function requireSecureProfile(profile: PublicProviderProfile) {
-  if (profile.hasKey && /^http:/i.test(profile.baseUrl)) throw new InsecureMockProvider();
-}
 
 function mockProxyUrl(mode:PublicProviderProfile["proxyMode"],value:unknown):string|undefined {
   if(mode==="direct"){
@@ -79,7 +75,6 @@ export function createMockHost(options:MockOptions={}) {
   function profile(id:unknown){
     const result=profiles.find(p=>p.id===id);
     if(!result)throw new Error("Unknown profile");
-    requireSecureProfile(result);
     return result;
   }
   function summaries(){return [...sessions.values()].reverse().map(({id,title})=>({id,title}));}
@@ -98,7 +93,6 @@ export function createMockHost(options:MockOptions={}) {
     const suppliedKey=typeof raw.apiKey==="string"&&Boolean(raw.apiKey.trim());
     const hasKey=suppliedKey||Boolean(previous?.hasKey);
     const saved:PublicProviderProfile={id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),hasKey};
-    requireSecureProfile(saved);
     if(!suppliedKey)checkRetainedKeyRoute(previous,saved);
     return saved;
   }
@@ -214,13 +208,12 @@ export function createMockHost(options:MockOptions={}) {
         }
       }
       const reply:ResponseEnvelope={version:1,id:message.id,ok:true,result};emit(reply);
-    }catch(error){
+    }catch{
       if(message.method==="chat.start"||message.method==="chat.regenerate"){
         const p=object(payload);
         if(typeof p.requestId==="string"&&typeof p.sessionId==="string"&&!outcomes.has(p.requestId))outcomes.set(p.requestId,{sessionId:p.sessionId,result:{status:"rejected"}});
       }
-      const code=error instanceof InsecureMockProvider?"KEY_REQUIRES_HTTPS":"Mock host rejected request";
-      const reply:ResponseEnvelope={version:1,id:message.id,ok:false,error:code};emit(reply);
+      const reply:ResponseEnvelope={version:1,id:message.id,ok:false,error:"Mock host rejected request"};emit(reply);
     }
   }
   const transport:Transport={

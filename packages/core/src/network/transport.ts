@@ -31,9 +31,6 @@ function statusFailure(status: number): TransportFailure {
 /** A private one-request dispatcher: explicit proxy or direct connection, never shell fallback. */
 export async function* streamHttp(url: URL, init: HttpRequest, signal: AbortSignal, network: NetworkOptions): AsyncIterable<Uint8Array> {
   if (signal.aborted) throw new TransportFailure("canceled","Request canceled",false);
-  if (url.protocol !== "https:" && Object.keys(init.headers).some(name => ["authorization","x-api-key","proxy-authorization"].includes(name.toLowerCase()))) {
-    throw new TransportFailure("auth","API keys require HTTPS",false);
-  }
   if (Object.keys(init.headers).some(name => name.toLowerCase() === "proxy-authorization")) {
     throw new TransportFailure("auth","Proxy credentials are unsupported",false);
   }

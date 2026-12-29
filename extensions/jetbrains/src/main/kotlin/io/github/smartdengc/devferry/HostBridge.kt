@@ -36,7 +36,6 @@ class HostBridge(
                     is HistoryBusy->"HISTORY_BUSY"
                     is HistoryConflict->"HISTORY_CONFLICT"
                     is SessionLimit->"SESSION_LIMIT"
-                    is InsecureProviderException->"KEY_REQUIRES_HTTPS"
                     else->"Host rejected request"
                 }
                 json("version" to 1,"id" to replyId,"ok" to false,"error" to code)

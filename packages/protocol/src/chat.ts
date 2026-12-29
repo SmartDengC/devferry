@@ -22,7 +22,7 @@ export interface ChatRequest {
 
 /** Host → Core only. Never put this type in UI responses, history or logs. */
 export interface PrivateChatRequest extends ChatRequest {
-  /** Empty only for a keyless provider. A nonempty key requires verified HTTPS. */
+  /** Empty for a keyless provider. Otherwise sent using the configured endpoint scheme. */
   apiKey: string;
 }
 

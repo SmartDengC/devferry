@@ -17,7 +17,7 @@ The actual verified desktop IDE is IntelliJ IDEA 2025.2.5 (252.28238.7), macOS A
 
 In Chat, select **供应商设置**, choose an OpenAI Chat Completions or Anthropic Messages compatible provider, and enter its Base URL (API root), Model ID and API Key if required. Save the profile, optionally run the short connection test, then return to Chat. Choose **直连** or **显式 HTTP 代理** for an explicit CONNECT proxy. The connection test can incur a small model charge. API keys use PasswordSafe. Local conversation history is scoped to the project. Chat includes editor text when you attach it. Inline Edit includes the selection captured when you open its popup and sends it when you submit.
 
-Authenticated providers require HTTPS with certificate verification, including through an HTTP CONNECT proxy. Chat, connection tests and Inline Edit reject configured keys on HTTP, including on loopback, and reject redirects. Use a keyless profile for an ordinary HTTP provider. HTTP sends prompts, attached code and model replies in cleartext, so others on the network path may read or modify them. To use an existing keyed HTTP profile, switch it to HTTPS and re-enter the key or create a separate keyless HTTP profile.
+Providers can use HTTP or HTTPS with an optional API key. HTTPS verifies certificates, including through an HTTP CONNECT proxy. HTTP sends any API key, prompts, attached code and model replies in cleartext. DevFerry rejects redirects.
 
 Node's complete distribution license is bundled in the plugin JAR under chat-runtime/LICENSE; dependency notices are under META-INF/ThirdPartyNotices.txt. Source, build instructions, privacy notes, troubleshooting and verified compatibility: https://github.com/SmartDengC/devferry
 

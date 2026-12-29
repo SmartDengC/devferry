@@ -44,6 +44,7 @@ vscode.postMessage({version:1,id:"p0-vscode",type:"ping"});
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("devferry.smoke", provider));
   const chat=new ChatView(context);
   context.subscriptions.push(chat,vscode.window.registerWebviewViewProvider("devferry.chat",chat,{webviewOptions:{retainContextWhenHidden:true}}),
-    vscode.commands.registerCommand("devferry.openChat",()=>vscode.commands.executeCommand("devferry.chat.focus")));
+    vscode.commands.registerCommand("devferry.openChat",()=>vscode.commands.executeCommand("devferry.chat.focus")),
+    vscode.commands.registerCommand("devferry.addSelectionToChat",()=>chat.addSelectionToChat()));
   return { hasRoundTrip: () => roundTrip, hasChatRoundTrip: () => chat.hasRoundTrip };
 }

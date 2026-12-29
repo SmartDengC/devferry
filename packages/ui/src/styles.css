@@ -32,6 +32,141 @@
 :root[data-theme="light"] {
   color-scheme: light;
 }
+/* Follow VS Code active color theme variables automatically */
+body.vscode-light,
+body.vscode-dark,
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  font-family: var(--vscode-font-family, -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","SF Pro Text",sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  --bg: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  --panel: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  --surface: var(--vscode-editorWidget-background, var(--vscode-sideBarSectionHeader-background, var(--vscode-editor-background)));
+  --hover: var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.12)));
+  --border: var(--vscode-panel-border, var(--vscode-sideBar-border, var(--vscode-widget-border, rgba(128,128,128,.22))));
+  --border-strong: var(--vscode-input-border, var(--vscode-widget-border, var(--vscode-panel-border, rgba(128,128,128,.35))));
+  --ink: var(--vscode-foreground, var(--vscode-editor-foreground));
+  --muted: var(--vscode-descriptionForeground, var(--vscode-editor-foreground));
+  --accent: var(--vscode-button-background, var(--vscode-focusBorder, var(--vscode-textLink-foreground)));
+  --accent-hover: var(--vscode-button-hoverBackground, var(--vscode-button-background));
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  --on-accent: var(--vscode-button-foreground, #ffffff);
+  --strong: var(--vscode-button-background, var(--vscode-focusBorder));
+  --error: var(--vscode-errorForeground, #db3b4b);
+  --success: var(--vscode-testing-iconPassed, var(--vscode-terminal-ansiGreen, #369650));
+  --code: var(--vscode-textCodeBlock-background, var(--vscode-editor-background));
+  --code-ink: var(--vscode-editor-foreground, var(--vscode-foreground));
+  --code-border: var(--vscode-panel-border, var(--vscode-widget-border, rgba(128,128,128,.25)));
+  --input-bg: var(--vscode-input-background, var(--surface));
+  --tab-inactive: var(--vscode-tab-inactiveBackground, transparent);
+  --shadow-tab: none;
+  --scrollbar: var(--vscode-scrollbarSlider-background, rgba(128,128,128,.35));
+  background: var(--bg);
+  color: var(--ink);
+}
+body.vscode-dark,
+body.vscode-high-contrast {
+  color-scheme: dark;
+}
+body.vscode-light,
+body.vscode-high-contrast-light {
+  color-scheme: light;
+}
+:root[data-host="vscode"] {
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  color: var(--vscode-foreground, var(--vscode-editor-foreground));
+}
+body.vscode-light .app-header,
+body.vscode-dark .app-header,
+body.vscode-high-contrast .app-header,
+body.vscode-high-contrast-light .app-header,
+body.vscode-light .history,
+body.vscode-dark .history,
+body.vscode-high-contrast .history,
+body.vscode-high-contrast-light .history {
+  background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background, var(--bg)));
+}
+body.vscode-light .composer,
+body.vscode-dark .composer,
+body.vscode-high-contrast .composer,
+body.vscode-high-contrast-light .composer,
+body.vscode-light select,
+body.vscode-dark select,
+body.vscode-high-contrast select,
+body.vscode-high-contrast-light select,
+body.vscode-light input,
+body.vscode-dark input,
+body.vscode-high-contrast input,
+body.vscode-high-contrast-light input {
+  background: var(--input-bg);
+}
+body.vscode-light .session-entry.selected,
+body.vscode-dark .session-entry.selected,
+body.vscode-high-contrast .session-entry.selected,
+body.vscode-high-contrast-light .session-entry.selected {
+  background: var(--vscode-list-activeSelectionBackground, var(--accent-soft));
+  border-color: var(--accent);
+}
+body.vscode-light .session-entry.selected .session-item,
+body.vscode-dark .session-entry.selected .session-item,
+body.vscode-high-contrast .session-entry.selected .session-item,
+body.vscode-high-contrast-light .session-entry.selected .session-item {
+  color: var(--vscode-list-activeSelectionForeground, var(--accent));
+}
+body.vscode-light .session-entry.selected .session-dot,
+body.vscode-dark .session-entry.selected .session-dot,
+body.vscode-high-contrast .session-entry.selected .session-dot,
+body.vscode-high-contrast-light .session-entry.selected .session-dot {
+  background: var(--vscode-list-activeSelectionForeground, var(--accent));
+  border-color: var(--vscode-list-activeSelectionForeground, var(--accent));
+}
+:root[data-host="jetbrains"] .code-toolbar {
+  color: var(--muted);
+}
+:root[data-host="jetbrains"] .code-toolbar button {
+  color: var(--ink);
+  background: var(--hover);
+  border-color: var(--border);
+}
+body.vscode-light .code-toolbar,
+body.vscode-dark .code-toolbar,
+body.vscode-high-contrast .code-toolbar,
+body.vscode-high-contrast-light .code-toolbar {
+  color: var(--muted);
+}
+body.vscode-light .code-toolbar button,
+body.vscode-dark .code-toolbar button,
+body.vscode-high-contrast .code-toolbar button,
+body.vscode-high-contrast-light .code-toolbar button {
+  color: var(--ink);
+  background: var(--hover);
+  border-color: var(--border);
+}
+body.vscode-light .context-menu,
+body.vscode-dark .context-menu,
+body.vscode-high-contrast .context-menu,
+body.vscode-high-contrast-light .context-menu {
+  background: var(--vscode-menu-background, var(--panel));
+  border-color: var(--vscode-menu-border, var(--border-strong));
+}
+body.vscode-light .composer-toolbar,
+body.vscode-dark .composer-toolbar,
+body.vscode-high-contrast .composer-toolbar,
+body.vscode-high-contrast-light .composer-toolbar {
+  background: transparent;
+}
+body.vscode-light .message-bubble,
+body.vscode-dark .message-bubble,
+body.vscode-high-contrast .message-bubble,
+body.vscode-high-contrast-light .message-bubble {
+  background: var(--surface);
+}
+body.vscode-light .user .message-bubble,
+body.vscode-dark .user .message-bubble,
+body.vscode-high-contrast .user .message-bubble,
+body.vscode-high-contrast-light .user .message-bubble {
+  background: var(--accent-soft);
+}
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:4px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -167,7 +302,7 @@ select:hover:not(:disabled),input:hover:not(:disabled),textarea:hover:not(:disab
  .workspace{display:flex;flex-direction:column}.history{flex:none;background:var(--bg);border-right:0;border-bottom:1px solid var(--border-strong);padding:8px 10px}
  .side-heading{margin:0 0 6px}.session-list{flex-direction:row;flex:none;gap:6px;overflow-x:auto;padding-bottom:2px}
  .session-entry{flex:none;max-width:210px;background:var(--tab-inactive);border-color:var(--border)}
- .session-entry.selected{background:var(--panel);border-color:var(--accent);box-shadow:0 1px 2px rgba(53,116,240,.14)}
+ .session-entry.selected{background:var(--panel);border-color:var(--accent);box-shadow:var(--shadow-tab)}
  .session-item{max-width:155px;padding:5px 4px 5px 8px;flex:none;font-size:12px}
  .session-action{width:19px;height:19px;font-size:11px}
  .session-delete{margin-right:2px;font-size:13px}
