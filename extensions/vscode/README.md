@@ -10,7 +10,7 @@ Local-first AI chat for desktop VS Code (v0.1.1 reliability release candidate). 
 
 For explicit network routing, choose **显式 HTTP 代理** and enter your trusted HTTP CONNECT proxy URL; shell proxy variables are intentionally not used.
 
-Providers can use HTTP or HTTPS with an optional API key. HTTPS verifies certificates, including through an HTTP CONNECT proxy. HTTP sends any API key, prompts, attached code and model replies in cleartext. DevFerry rejects redirects.
+Authenticated providers require HTTPS with certificate verification, including through an HTTP CONNECT proxy. DevFerry rejects an HTTP base URL with a configured key, including on loopback, and rejects redirects. Use a keyless profile for an ordinary HTTP provider. HTTP sends prompts, attached code and model replies in cleartext, so others on the network path may read or modify them. To use an existing keyed HTTP profile, switch it to HTTPS and re-enter the key or create a separate keyless HTTP profile.
 
 Verified on VS Code 1.100.3 desktop macOS ARM64 with local mock OpenAI/Anthropic protocols. Other platforms and live suppliers are not yet qualified.
 

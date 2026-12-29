@@ -117,7 +117,17 @@ class ChatToolWindowFactory:ToolWindowFactory {
     private fun resourceText(name:String)=javaClass.classLoader.getResourceAsStream(name)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}?:error("Missing bundled resource")
 }
 
-internal fun readIdeaThemeVars(isDark:Boolean):Map<String,String> {
+private fun readIdeaThemeVars(isDark:Boolean):Map<String,String> {
+    val scheme=runCatching{EditorColorsManager.getInstance().globalScheme}.getOrNull()
+    return ideaThemeVars(isDark,UIManager::getColor,scheme?.defaultBackground,scheme?.defaultForeground)
+}
+
+internal fun ideaThemeVars(
+    isDark:Boolean,
+    uiColor:(String)->Color?,
+    editorBackground:Color?,
+    editorForeground:Color?
+):Map<String,String> {
     fun hex(c:Color)=String.format("#%02x%02x%02x",c.red,c.green,c.blue)
     fun mix(a:Color,b:Color,ratio:Double):Color {
         val r=ratio.coerceIn(0.0,1.0)
@@ -128,18 +138,17 @@ internal fun readIdeaThemeVars(isDark:Boolean):Map<String,String> {
         )
     }
     fun pick(vararg keys:String,fallback:Color):Color {
-        for(k in keys)UIManager.getColor(k)?.let{return it}
+        for(k in keys)uiColor(k)?.let{return it}
         return fallback
     }
-    val scheme=runCatching{EditorColorsManager.getInstance().globalScheme}.getOrNull()
     val panelFallback=if(isDark)Color(0x1e1f22) else Color(0xffffff)
     val bgFallback=if(isDark)Color(0x25272b) else Color(0xf0f2f5)
     val inkFallback=if(isDark)Color(0xdfe1e5) else Color(0x1e2024)
     val accentFallback=Color(0x3574f0)
 
     val bg=pick("ToolWindow.Header.background","MainToolbar.background","Panel.background",fallback=bgFallback)
-    val panel=pick("EditorPane.background","Panel.background",fallback=scheme?.defaultBackground?:panelFallback)
-    val ink=pick("Label.foreground","Panel.foreground",fallback=scheme?.defaultForeground?:inkFallback)
+    val panel=pick("EditorPane.background","Panel.background",fallback=editorBackground?:panelFallback)
+    val ink=pick("Label.foreground","Panel.foreground",fallback=editorForeground?:inkFallback)
     val muted=pick("Label.infoForeground","Component.infoForeground",fallback=mix(ink,panel,0.42))
     val border=pick("Component.borderColor","Group.separatorColor","Borders.color",fallback=mix(ink,bg,0.82))
     val borderStrong=pick("Component.disabledBorderColor","Borders.ContrastBorderColor","Component.borderColor",fallback=mix(ink,bg,0.70))
@@ -151,8 +160,8 @@ internal fun readIdeaThemeVars(isDark:Boolean):Map<String,String> {
     val accentSoft=mix(panel,accent,if(isDark)0.24 else 0.12)
     val error=pick("Label.errorForeground","Component.errorFocusColor",fallback=if(isDark)Color(0xf75464) else Color(0xdb3b4b))
     val success=pick("Actions.Green",fallback=if(isDark)Color(0x57965c) else Color(0x369650))
-    val code=scheme?.defaultBackground?:panel
-    val codeInk=scheme?.defaultForeground?:ink
+    val code=editorBackground?:panel
+    val codeInk=editorForeground?:ink
     val scrollbar=pick("ScrollBar.Mac.thumbColor","ScrollBar.thumbColor",fallback=borderStrong)
     val tabInactive=if(isDark)hex(mix(bg,Color.WHITE,0.05)) else hex(mix(bg,Color.BLACK,0.04))
 

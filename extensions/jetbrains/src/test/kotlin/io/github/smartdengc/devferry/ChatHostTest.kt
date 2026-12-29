@@ -38,7 +38,7 @@ class ChatHostTest {
         f.profiles.delete("p")
         assertTrue(f.keys.isEmpty());assertEquals(0,f.profiles.list().size())
     }
-    @Test fun savesAndLoadsHttpProfilesWithOrWithoutAKey() {
+    @Test fun allowsKeylessHttpAndBlocksExistingOrNewAuthenticatedHttpProfiles() {
         val f=Fixture()
         val url="http://gateway.example:15000/api/v1"
         val saved=f.profiles.save(profile("$url/"),null)
@@ -46,12 +46,11 @@ class ChatHostTest {
         assertFalse(saved["hasKey"].asBoolean)
         assertEquals(saved,f.profiles.list()[0])
         assertEquals("",f.profiles.get("p").second)
-        val authenticated=f.profiles.save(profile(url),"fixture-key")
-        assertTrue(authenticated["hasKey"].asBoolean)
-        assertEquals(authenticated,f.profiles.save(profile(url),null))
-        assertEquals("fixture-key",f.profiles.get("p").second)
-        assertFalse(f.metadata.contains("fixture-key"))
-        assertEquals(listOf(authenticated),f.profiles.availableProfiles())
+        assertTrue(runCatching{f.profiles.save(profile("http://127.0.0.1:1"),"fixture-key")}.exceptionOrNull() is InsecureProviderException)
+        assertTrue(f.keys.isEmpty())
+        f.keys["p"]="older-secure-key"
+        assertTrue(runCatching{f.profiles.get("p")}.exceptionOrNull() is InsecureProviderException)
+        assertEquals("older-secure-key",f.keys["p"])
     }
     @Test fun providerMetadataWriteThroughSurvivesNewServiceInstance(){
         val root=Files.createTempDirectory("devferry-provider")

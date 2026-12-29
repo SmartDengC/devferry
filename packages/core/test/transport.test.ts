@@ -18,20 +18,18 @@ it.each([[401,"auth"],[429,"rate_limit"],[500,"provider"]])("maps HTTP %s withou
   finally { await m.close(); }
 });
 
-it.each([
-  ["Authorization","Bearer fake-key"],
-  ["X-API-KEY","fake-key"],
-])("sends %s to the explicitly configured HTTP endpoint",async (header,value)=>{
-  let received:string|undefined;
-  const server=await mockServer((req,res)=>{
-    received=req.headers[header.toLowerCase()] as string|undefined;
-    res.writeHead(200,{"content-type":"text/event-stream"});
-    res.end("data: ok\n\n");
-  });
+it("blocks authenticated HTTP before touching the server or explicit proxy", async () => {
+  let called=0;
+  const server=await mockServer((_req,res)=>{called++;res.end();});
+  server.server.on("connect",(_req,socket)=>{called++;socket.destroy();});
   try {
-    const body=await collect(streamHttp(server.url,{...request,headers:{...request.headers,[header]:value}},new AbortController().signal,network));
-    expect(Buffer.concat(body).toString()).toBe("data: ok\n\n");
-    expect(received).toBe(value);
+    for(const headers of [keyed.headers,{"X-API-KEY":"fake-key"}]){
+      for(const options of [network,{...network,proxyMode:"explicit" as const,proxyUrl:server.url.origin}]){
+        await expect(collect(streamHttp(server.url,{...request,headers},new AbortController().signal,options)))
+          .rejects.toMatchObject({category:"auth",message:"API keys require HTTPS"});
+      }
+    }
+    expect(called).toBe(0);
   } finally {await server.close();}
 });
 

@@ -386,8 +386,9 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             if (core.start(payload, { requests.isCurrent(request) }) { event -> receive(request, event) }) {
                 request.connected { runCatching { core.cancel(request.id, request.sessionId) } }
             }
-        } catch (_: Exception) {
-            app.invokeLater { if (requests.finish(request)) finish("启动失败", isError = true) }
+        } catch (error: Exception) {
+            val message = if (error is InsecureProviderException) "配置了 API Key 的供应商必须使用 HTTPS" else "启动失败"
+            app.invokeLater { if (requests.finish(request)) finish(message, isError = true) }
         }
     }
 

@@ -14,6 +14,7 @@ function rejectionNotice(error:unknown):string {
     case "HISTORY_BUSY":return "本地会话正被其他窗口使用，请等待其结束后再试。";
     case "HISTORY_DAMAGED":return "本地历史有损坏，原始文件已保留。";
     case "SESSION_LIMIT":return "当前会话已达到大小限制，草稿已保留。请先复制草稿，再开启新会话继续。";
+    case "KEY_REQUIRES_HTTPS":return "配置了 API Key 的供应商必须使用 HTTPS。";
     default:return "Host 拒绝了此次请求，未发送；原有内容已保留。";
   }
 }
@@ -80,7 +81,8 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const [settling,setSettling]=useState(false);
   const [requiresReload,setRequiresReload]=useState(false);
   const selected=profiles.find(p=>p.id===selectedId);
-  const canSend=Boolean(selected);
+  const blocked=selected?.hasKey&&/^http:/i.test(selected.baseUrl);
+  const canSend=Boolean(selected&&!blocked);
   const active=state.turn?.phase==="streaming";
   const busy=active||settling;
   const confirmed=state.turn?.acceptance==="accepted";
@@ -472,6 +474,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
             </form>
             {unknown&&<div className="notice">请求可能已送出。请检查发送状态，避免重复发送；草稿可复制。</div>}
             {!selected&&!loading&&<div className="notice">请先配置供应商。</div>}
+            {blocked&&<div className="notice">配置了 API Key 的供应商必须使用 HTTPS。</div>}
             {notice&&<div className="notice" role="alert">{notice}</div>}
             <div className="composer-footnote" id="message-shortcuts">Enter 发送 · Shift+Enter 换行</div>
             {mock&&<div className="composer-footnote">Mock 模式：输入仅存内存，密钥不持久化、不发送到网络。</div>}
