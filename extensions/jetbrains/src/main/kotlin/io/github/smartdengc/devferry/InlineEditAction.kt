@@ -29,6 +29,7 @@ import com.intellij.util.ui.JBUI
 import java.awt.*
 import java.awt.datatransfer.StringSelection
 import javax.swing.*
+import javax.swing.text.DefaultCaret
 
 @Service(Service.Level.PROJECT)
 internal class InlineCoreService : Disposable {
@@ -152,6 +153,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     private val outputArea = JEditorPane("text/html", "").apply {
         isEditable = false
         putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true)
+        (caret as? DefaultCaret)?.updatePolicy = DefaultCaret.NEVER_UPDATE
         background = outputBg
         border = JBUI.Borders.empty(8, 10)
     }
@@ -343,6 +345,8 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         }
         responseBuffer.setLength(0)
         outputArea.text = ""
+        outputScroll.verticalScrollBar.value = 0
+        outputScroll.horizontalScrollBar.value = 0
         resetPreview()
         copyButton.isEnabled = false
         statusLabel.foreground = mutedColor
@@ -409,8 +413,20 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     }
 
     private fun renderOutput() {
+        val vertical = outputScroll.verticalScrollBar
+        val horizontal = outputScroll.horizontalScrollBar
+        val prevY = vertical.value
+        val prevX = horizontal.value
+        val followBottom = vertical.maximum <= vertical.visibleAmount ||
+            prevY + vertical.visibleAmount >= vertical.maximum - JBUI.scale(24)
         outputArea.text = renderInlineMarkdownHtml(responseBuffer.toString(), !JBColor.isBright())
-        outputArea.caretPosition = outputArea.document.length
+        SwingUtilities.invokeLater {
+            if (closed) return@invokeLater
+            val maxY = maxOf(0, vertical.maximum - vertical.visibleAmount)
+            val maxX = maxOf(0, horizontal.maximum - horizontal.visibleAmount)
+            vertical.value = if (followBottom) maxY else prevY.coerceIn(0, maxY)
+            horizontal.value = prevX.coerceIn(0, maxX)
+        }
     }
 
     private fun errorMessage(category: String) = when (category) {
