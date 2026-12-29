@@ -4,6 +4,10 @@ export interface Transport {
   send(message:RequestEnvelope):void;
   subscribe(listener:(message:unknown)=>void):()=>void;
 }
+/** Only a correlated negative host response (or local preflight) proves rejection. */
+export class BridgeRequestError extends Error {
+  constructor(readonly kind:"rejected"|"unknown",message:string){super(message);this.name="BridgeRequestError";}
+}
 type Pending={resolve:(value:unknown)=>void;reject:(reason:Error)=>void;timer:ReturnType<typeof setTimeout>};
 
 export function newId():string {
@@ -22,17 +26,17 @@ export class BridgeClient {
     this.detach=transport.subscribe(message=>this.receive(message));
   }
   request<T=unknown>(method:string,payload:unknown={}):Promise<T> {
-    if(this.closed)return Promise.reject(new Error("Bridge closed"));
-    if(!(HOST_METHODS as readonly string[]).includes(method))return Promise.reject(new Error("Invalid host method"));
+    if(this.closed)return Promise.reject(new BridgeRequestError("rejected","Bridge closed"));
+    if(!(HOST_METHODS as readonly string[]).includes(method))return Promise.reject(new BridgeRequestError("rejected","Invalid host method"));
     const id=newId();
     let envelope:RequestEnvelope;
     try {envelope=parseEnvelope({version:1,id,method,payload}) as RequestEnvelope;}
-    catch{return Promise.reject(new Error("Invalid request"));}
+    catch{return Promise.reject(new BridgeRequestError("rejected","Invalid request"));}
     return new Promise<T>((resolve,reject)=>{
-      const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error("Host request timed out"));},this.timeoutMs);
+      const timer=setTimeout(()=>{this.pending.delete(id);reject(new BridgeRequestError("unknown","Host request timed out"));},this.timeoutMs);
       this.pending.set(id,{resolve:value=>resolve(value as T),reject,timer});
       try{this.transport.send(envelope);}
-      catch{clearTimeout(timer);this.pending.delete(id);reject(new Error("Host request failed"));}
+      catch{clearTimeout(timer);this.pending.delete(id);reject(new BridgeRequestError("unknown","Host request failed"));}
     });
   }
   subscribe(listener:(event:ChatEvent)=>void):()=>void {
@@ -42,7 +46,7 @@ export class BridgeClient {
   dispose():void {
     if(this.closed)return;
     this.closed=true;this.detach();this.listeners.clear();
-    for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(new Error("Bridge closed"));}
+    for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(new BridgeRequestError("unknown","Bridge closed"));}
     this.pending.clear();
   }
   private receive(message:unknown):void {
@@ -57,7 +61,7 @@ export class BridgeClient {
     if(!pending)return;
     this.pending.delete(value.id);clearTimeout(pending.timer);
     if(value.ok)pending.resolve(value.result);
-    else pending.reject(new Error(value.error==="KEY_REQUIRES_HTTPS"?"KEY_REQUIRES_HTTPS":"Host request failed"));
+    else pending.reject(new BridgeRequestError("rejected",["KEY_REQUIRES_HTTPS","HISTORY_CONFLICT","HISTORY_BUSY","SESSION_LIMIT","HISTORY_DAMAGED"].includes(value.error)?value.error:"Host request failed"));
   }
 }
 export type UiBridge=Pick<BridgeClient,"request"|"subscribe">;

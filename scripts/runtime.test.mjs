@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, writeFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, writeFileSync, rmSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runtimeSpec, sha256File, verifyArchive, platformTarget} from './runtime.mjs';
@@ -21,4 +21,14 @@ test('unverified downloads cannot pass the official archive digest', () => {
     assert.match(sha256File(path),/^[a-f0-9]{64}$/);
     assert.throws(()=>verifyArchive(path,'darwin-arm64'),/SHA-256/);
   } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+
+test('release package versions stay in sync', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const version = JSON.parse(read('../package.json')).version;
+  for (const path of ['../packages/protocol/package.json','../packages/core/package.json','../packages/ui/package.json','../extensions/vscode/package.json']) {
+    assert.equal(JSON.parse(read(path)).version, version, path);
+  }
+  assert.equal(read('../extensions/jetbrains/build.gradle.kts').match(/^version = "([^"]+)"/m)?.[1],version);
 });

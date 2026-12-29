@@ -1,7 +1,7 @@
 # DevFerry
 Your IDE. Your models.
 
-Local-first AI chat for desktop VS Code (v0.1 release candidate). No additional Node installation is required. Open **DevFerry** from the Activity Bar, select **供应商设置**, and enter your provider's OpenAI Chat Completions or Anthropic Messages base URL, model ID, and API key if required. If you change the endpoint, protocol or proxy on a profile with a saved key, enter its key again. Save the provider, optionally test the connection (may incur a small model charge), then return to Chat.
+Local-first AI chat for desktop VS Code (v0.1.1 reliability release candidate). No additional Node installation is required. Open **DevFerry** from the Activity Bar, select **供应商设置**, and enter your provider's OpenAI Chat Completions or Anthropic Messages base URL, model ID, and API key if required. If you change the endpoint, protocol or proxy on a profile with a saved key, enter its key again. Save the provider, optionally test the connection (may incur a small model charge), then return to Chat.
 
 - Stream responses, stop generation, regenerate, switch providers, and create, rename and restore local conversations.
 - Select text in the editor and explicitly attach it using **添加选中代码**; preview/remove it before sending.

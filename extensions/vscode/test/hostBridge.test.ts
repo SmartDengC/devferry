@@ -72,7 +72,7 @@ describe("P3 host",()=>{
   it("renames any session, preserves order and messages, and reloads the title",async()=>{
     const f=await fixture(),first=await f.ok("chat.new"),second=await f.ok("chat.new");
     const messages=[{id:"m",role:"user" as const,content:"original"}];
-    await f.history.save({...first,messages});
+    await f.history.commitMessages(first.id,[],messages);
     expect(await f.ok("chat.rename",{sessionId:second.id,title:"  Renamed  "})).toEqual({id:second.id,title:"Renamed"});
     expect(await f.ok("chat.list")).toEqual([{id:first.id,title:first.title},{id:second.id,title:"Renamed"}]);
     const reloaded=new HistoryStore(f.base,projectKey(["file:///project-a"]));

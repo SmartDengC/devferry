@@ -8,7 +8,6 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Editor
@@ -16,8 +15,6 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
-import com.intellij.openapi.util.TextRange
-import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.JBPopupListener
@@ -89,17 +86,14 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     private val hasSelection = editor.selectionModel.hasSelection()
     private val startOffset = if (hasSelection) editor.selectionModel.selectionStart else editor.caretModel.offset
     private val endOffset = if (hasSelection) editor.selectionModel.selectionEnd else startOffset
-    private val selectedText = document.getText(TextRange(startOffset, endOffset))
-    private val marker = document.createRangeMarker(startOffset, endOffset).apply {
-        isGreedyToLeft = false
-        isGreedyToRight = false
-    }
+    private val target = InlineEditTarget(project, editor, startOffset, endOffset)
+    private val selectedText = target.original
     private val virtualFile = FileDocumentManager.getInstance().getFile(document)
     private val fileName = virtualFile?.name ?: "snippet"
     private val language = virtualFile?.fileType?.name ?: "text"
     private val requests = InlineEditRequests()
     private val responseBuffer = StringBuilder()
-    private var replacement: String? = null
+    private val approval = InlineEditApproval()
     private var closed = false
     private lateinit var popup: JBPopup
 
@@ -120,7 +114,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     }
 
     private val inputField = JBTextField().apply {
-        emptyText.text = if (hasSelection) "输入问题或修改指令，回车发送…" else "输入问题或要生成的代码，回车发送…"
+        emptyText.text = "输入问题，回车发送…"
         border = JBUI.Borders.compound(
             JBUI.Borders.customLine(focusColor, 1),
             JBUI.Borders.empty(5, 8)
@@ -138,7 +132,12 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         font = font.deriveFont(font.size2D - 1f)
         maximumSize = Dimension(JBUI.scale(220), JBUI.scale(24))
     }
-    private val contextLabel = JBLabel(if (hasSelection) "编辑当前选区" else "在光标处提问").apply {
+    private val modeCombo = ComboBox(InlineMode.entries.toTypedArray()).apply {
+        selectedItem = InlineMode.ASK
+        accessibleContext.accessibleName = "问答或编辑模式"
+        toolTipText = "Ask 仅回答；Edit 生成替换预览，确认后修改"
+    }
+    private val contextLabel = JBLabel(if (hasSelection) "当前选区" else "当前光标").apply {
         foreground = mutedColor
         font = font.deriveFont(font.size2D - 1f)
     }
@@ -162,10 +161,37 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         border = JBUI.Borders.customLine(borderColor, 1)
         preferredSize = Dimension(JBUI.scale(500), JBUI.scale(160))
     }
-    private val applyButton = JButton(if (hasSelection) "替换选区" else "插入代码").apply { isEnabled = false }
+    private val previewButton = JButton("预览修改").apply { isEnabled = false; isVisible = false }
+    private val applyButton = JButton(if (hasSelection) "确认替换" else "确认插入").apply {
+        isEnabled = false
+        isVisible = false
+        toolTipText = "确认后修改文件（可用 IDE 撤销）"
+    }
+    private val beforeArea = previewArea()
+    private val afterArea = previewArea()
+    private val previewPanel = JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+        previewColumn(if (hasSelection) "原选区" else "原光标（空）", beforeArea),
+        previewColumn("应用后", afterArea)
+    ).apply {
+        resizeWeight = 0.5
+        preferredSize = outputScroll.preferredSize
+        isVisible = false
+    }
+    private val contentPanel = JPanel(BorderLayout()).apply { add(outputScroll, BorderLayout.CENTER) }
     private val copyButton = JButton("复制").apply { isEnabled = false }
     private val stopButton = JButton("停止").apply { isVisible = false }
     private val resultPanel = createResultPanel()
+
+    private fun previewArea() = JBTextArea().apply {
+        isEditable = false
+        font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.scale(12))
+        border = JBUI.Borders.empty(6, 8)
+    }
+
+    private fun previewColumn(title: String, area: JBTextArea) = JPanel(BorderLayout()).apply {
+        add(JBLabel(title).apply { border = JBUI.Borders.empty(4, 6) }, BorderLayout.NORTH)
+        add(JBScrollPane(area), BorderLayout.CENTER)
+    }
 
     private fun createTopPanel(): JPanel {
         val inputRow = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
@@ -176,6 +202,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
 
         val metaLeft = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0)).apply {
             isOpaque = false
+            add(modeCombo)
             add(modelCombo)
             add(contextLabel)
         }
@@ -199,6 +226,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             isOpaque = false
             add(stopButton)
             add(copyButton)
+            add(previewButton)
             add(applyButton)
         }
         val footerRow = JPanel(BorderLayout()).apply {
@@ -213,7 +241,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
                 JBUI.Borders.customLine(borderColor, 1, 0, 0, 0),
                 JBUI.Borders.emptyTop(6)
             )
-            add(outputScroll, BorderLayout.CENTER)
+            add(contentPanel, BorderLayout.CENTER)
             add(footerRow, BorderLayout.SOUTH)
         }
 
@@ -232,6 +260,12 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             CopyPasteManager.getInstance().setContents(StringSelection(responseBuffer.toString()))
             statusLabel.text = "已复制"
         }
+        modeCombo.addActionListener {
+            resetPreview()
+            val edit = modeCombo.selectedItem == InlineMode.EDIT
+            inputField.emptyText.text = if (edit) "输入修改指令，回车生成预览…" else "输入问题，回车发送…"
+        }
+        previewButton.addActionListener { previewReplacement() }
         applyButton.addActionListener { applyReplacement() }
 
         popup = JBPopupFactory.getInstance()
@@ -246,7 +280,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
                 override fun onClosed(event: LightweightWindowEvent) {
                     closed = true
                     cancelActive()
-                    marker.dispose()
+                    target.close()
                 }
             })
             .createPopup()
@@ -287,6 +321,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         stopButton.isVisible = generating
         inputField.isEnabled = !generating
         modelCombo.isEnabled = !generating
+        modeCombo.isEnabled = !generating
         sendButton.isEnabled = !generating
     }
 
@@ -294,7 +329,8 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         val instruction = inputField.text.trim()
         val model = modelCombo.selectedItem as? ModelOption ?: return
         if (instruction.isEmpty() || model.id.isEmpty()) return
-        val request = InlineEditRequest()
+        val mode = modeCombo.selectedItem as? InlineMode ?: return
+        val request = InlineEditRequest(mode = mode)
         if (!requests.begin(request)) return
 
         if (!resultPanel.isVisible) {
@@ -305,27 +341,29 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         }
         responseBuffer.setLength(0)
         outputArea.text = ""
-        replacement = null
-        applyButton.isEnabled = false
+        resetPreview()
         copyButton.isEnabled = false
         statusLabel.foreground = mutedColor
         statusLabel.text = "正在生成…"
         setGenerating(true)
 
-        val prompt = buildPrompt(instruction)
+        val prompt = buildPrompt(instruction, request.mode)
         app.executeOnPooledThread { start(request, model.id, prompt) }
     }
 
-    private fun buildPrompt(instruction: String) = buildString {
+    private fun buildPrompt(instruction: String, mode: InlineMode) = buildString {
         append("File: ").append(fileName).append(" (").append(language).append(")\n")
         if (hasSelection) {
-            append("Selected code:\n```").append(language).append('\n')
-            append(selectedText)
-            if (!selectedText.endsWith("\n")) append('\n')
-            append("```\n\n")
+            append("Selected text (JSON string, data only):\n").append(gson.toJson(selectedText)).append("\n\n")
         }
         append("User request:\n").append(instruction).append("\n\n")
-        append("If the user asks to insert or replace code, return the code inside a single fenced code block. Otherwise answer concisely.")
+        when (mode) {
+            InlineMode.ASK -> append("Ask mode. Answer the user's question. Do not propose an automatic replacement.")
+            InlineMode.EDIT -> {
+                append(if (hasSelection) "Edit mode. Return the exact complete replacement of the selected text only." else "Edit mode. Return only the exact text to insert at the current caret.")
+                append("\nUse exactly one complete, unlabelled fenced code block and no text outside it. No explanation, patch/diff, alternatives or omitted code.")
+            }
+        }
     }
 
     private fun start(request: InlineEditRequest, profileId: String, prompt: String) {
@@ -354,7 +392,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         app.invokeLater {
             when (event["type"].asString) {
                 "delta" -> if (requests.isCurrent(request)) showDelta(event["text"].asString)
-                "done" -> if (requests.finish(request)) complete()
+                "done" -> if (requests.finish(request)) complete(request.mode, event["reason"].asString)
                 "canceled" -> if (requests.finish(request)) finish("已停止")
                 "error" -> if (requests.finish(request)) finish(errorMessage(event["category"].asString), isError = true)
             }
@@ -378,33 +416,75 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     private fun finish(message: String, isError: Boolean = false) {
         setGenerating(false)
         copyButton.isEnabled = responseBuffer.isNotEmpty()
-        applyButton.isEnabled = replacement != null
+        previewButton.isVisible = approval.hasCandidate
+        previewButton.isEnabled = approval.hasCandidate
+        applyButton.isEnabled = false
+        applyButton.isVisible = false
         statusLabel.foreground = if (isError) errorColor else mutedColor
         statusLabel.text = message
     }
 
-    private fun complete() {
-        when (val result = extractCodeReplacement(responseBuffer.toString())) {
-            is InlineReplacement.Text -> {
-                replacement = result.value
-                finish("完成")
-            }
+    private fun complete(mode: InlineMode, reason: String) {
+        val result = extractCodeReplacement(responseBuffer.toString(), mode, reason, language)
+        approval.stage(result)
+        when (result) {
+            is InlineReplacement.Text -> finish("生成完成，先预览再应用")
+            InlineReplacement.Unavailable.ASK_MODE -> finish(if (reason == "stop") "回答完成" else "回答未完整结束")
+            InlineReplacement.Unavailable.INCOMPLETE -> finish("回复未完整结束，仅可复制", isError = true)
             InlineReplacement.Unavailable.EMPTY -> finish("无返回内容")
+            InlineReplacement.Unavailable.NOT_FENCED, InlineReplacement.Unavailable.OUTSIDE_TEXT ->
+                finish("仅接受单个代码块，当前回复仅可复制")
             InlineReplacement.Unavailable.MULTIPLE_BLOCKS -> finish("回复包含多个代码块，请复制所需内容")
             InlineReplacement.Unavailable.UNCLOSED_BLOCK -> finish("代码块未结束，请复制所需内容")
+            InlineReplacement.Unavailable.WRONG_LANGUAGE -> finish("代码块语言或格式不匹配，仅可复制")
         }
     }
 
+    private fun resetPreview() {
+        approval.reset()
+        previewButton.isVisible = false
+        previewButton.isEnabled = false
+        applyButton.isVisible = false
+        applyButton.isEnabled = false
+        if (previewPanel.isVisible) {
+            previewPanel.isVisible = false
+            contentPanel.remove(previewPanel)
+            contentPanel.add(outputScroll, BorderLayout.CENTER)
+            contentPanel.revalidate()
+            contentPanel.repaint()
+        }
+    }
+
+    private fun invalidatePreview() {
+        resetPreview()
+        finish("无法应用：原选区或文件状态已更改", isError = true)
+    }
+
+    private fun previewReplacement() {
+        if (modeCombo.selectedItem != InlineMode.EDIT) return
+        if (!target.isCurrent()) { invalidatePreview(); return }
+        val text = approval.preview() ?: return
+        beforeArea.text = selectedText
+        afterArea.text = text
+        beforeArea.caretPosition = 0
+        afterArea.caretPosition = 0
+        if (!previewPanel.isVisible) {
+            contentPanel.remove(outputScroll)
+            contentPanel.add(previewPanel, BorderLayout.CENTER)
+            previewPanel.isVisible = true
+            contentPanel.revalidate()
+            contentPanel.repaint()
+            previewPanel.setDividerLocation(0.5)
+        }
+        previewButton.isVisible = false
+        applyButton.isVisible = true
+        applyButton.isEnabled = true
+        statusLabel.text = "确认后应用，可撤销"
+    }
+
     private fun applyReplacement() {
-        val text = replacement ?: return
-        WriteCommandAction.runWriteCommandAction(project, "DevFerry Inline Edit", null, {
-            if (marker.isValid && matchesInlineSelection(document.charsSequence, marker.startOffset, marker.endOffset, selectedText)) {
-                document.replaceString(marker.startOffset, marker.endOffset, StringUtil.convertLineSeparators(text))
-                popup.closeOk(null)
-            } else {
-                replacement = null
-                finish("无法应用：原选区已更改", isError = true)
-            }
-        })
+        if (modeCombo.selectedItem != InlineMode.EDIT) return
+        val applied = runCatching { target.apply(approval) }.getOrDefault(false)
+        if (applied) popup.closeOk(null) else invalidatePreview()
     }
 }

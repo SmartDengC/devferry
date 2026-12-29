@@ -221,3 +221,126 @@ it("quotes selected reply text into prompt via context menu and Cmd/Ctrl+L",asyn
     expect(input).toHaveValue("> 流式响应演示\n\n> 流式响应演示\n\n");
   }finally{app.close();}
 });
+
+// Intercept only synthetic local bridge traffic; no provider requests.
+async function failureSetup({reject,dropAck=false,dropEvents=false,loseStart=false,rejectAtHost=false}:{reject?:"chat.start"|"chat.regenerate";dropAck?:boolean;dropEvents?:boolean;loseStart?:boolean;rejectAtHost?:boolean}){
+  const host=createMockHost({delayMs:5});
+  const seen:string[]=[];let receive:(m:unknown)=>void=()=>{};let failed=false;
+  const dropped=new Set<string>();
+  const bridge=new BridgeClient({
+    send(message){
+      seen.push(message.method);
+      if(!failed&&message.method===reject){failed=true;queueMicrotask(()=>receive({version:1,id:message.id,ok:false,error:"fixture rejection"}));return;}
+      if(dropAck&&(message.method==="chat.start"||message.method==="chat.regenerate"))dropped.add(message.id);
+      if(message.method==="chat.start"&&loseStart)return;
+      if(message.method==="chat.start"&&rejectAtHost){host.transport.send({...message,payload:{...(message.payload as object),profileId:"missing-fixture"}});return;}
+      host.transport.send(message);
+    },
+    subscribe(listener){receive=listener;return host.transport.subscribe(value=>{
+      const m=value as {id:string;method?:string};
+      if(dropped.has(m.id)||(dropEvents&&m.method==="chat.event"))return;
+      listener(value);
+    });}
+  },75);
+  const result=render(<ChatPanel bridge={bridge} mock/>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"添加选中代码"})).toBeEnabled());
+  return {host,seen,close:()=>{result.unmount();bridge.dispose();host.dispose();}};
+}
+it("definitive rejection keeps the exact draft and selected context without a phantom turn",async()=>{
+  const app=await failureSetup({reject:"chat.start"});
+  try{
+    fireEvent.click(screen.getByRole("button",{name:"添加选中代码"}));
+    await screen.findByText("demo/Example.ts");
+    const input=screen.getByRole("textbox",{name:"消息"});
+    fireEvent.change(input,{target:{value:"  first question  \n"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText(/Host 拒绝了此次请求/);
+    expect(input).toBeEnabled();
+    expect(input).not.toHaveAttribute("readonly");
+    expect(input).toHaveValue("  first question  \n");
+    expect(screen.getByText("demo/Example.ts")).toBeInTheDocument();
+    expect(screen.getByRole("log")).not.toHaveTextContent("first question");
+    expect(screen.queryByRole("button",{name:"重新生成"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText("生成完成");
+    expect(app.host.snapshot().sessions[0].messages.map(m=>m.role)).toEqual(["user","assistant"]);
+    expect(app.host.snapshot().sessions[0].messages[0].content).toContain("const example");
+  }finally{app.close();}
+});
+it("rejected regenerate leaves the previously committed assistant reply visible",async()=>{
+  const app=await failureSetup({reject:"chat.regenerate"});
+  try{
+    fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"original"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText("生成完成");
+    const answer=screen.getByRole("log").textContent;
+    fireEvent.click(screen.getByRole("button",{name:"重新生成"}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:"重新生成"})).toBeEnabled());
+    expect(screen.getByRole("log").textContent).toBe(answer);
+    expect(app.host.snapshot().sessions[0].messages).toHaveLength(2);
+  }finally{app.close();}
+});
+it("a matching terminal received before the lost ack proves acceptance",async()=>{
+  const app=await failureSetup({dropAck:true});
+  try{
+    const input=screen.getByRole("textbox",{name:"消息"});
+    fireEvent.change(input,{target:{value:"event accepted"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText("生成完成");
+    expect(input).toHaveValue("");
+    expect(app.host.snapshot().sessions[0].messages).toHaveLength(2);
+    expect(app.seen.filter(m=>m==="chat.start")).toHaveLength(1);
+  }finally{app.close();}
+});
+it("lost ack and events block duplicate sends, but status reconciliation restores durable history",async()=>{
+  const app=await failureSetup({dropAck:true,dropEvents:true});
+  try{
+    const input=screen.getByRole("textbox",{name:"消息"});
+    fireEvent.change(input,{target:{value:"unknown start"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    expect(await screen.findByText(/发送状态未确认/)).toBeInTheDocument();
+    expect(input).toHaveValue("unknown start");
+    expect(screen.queryByRole("button",{name:"发送"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"重新生成"})).not.toBeInTheDocument();
+    await waitFor(()=>expect(app.host.snapshot().sessions[0].messages).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button",{name:"检查发送状态"}));
+    await screen.findByText("生成完成");
+    await within(screen.getByRole("log")).findByText("流式响应演示");
+    expect(input).toHaveValue("");
+    expect(app.seen.filter(m=>m==="chat.start")).toHaveLength(1);
+    expect(app.host.snapshot().sessions[0].messages).toHaveLength(2);
+  }finally{app.close();}
+});
+
+it("a missing request is not proof of rejection: checking never resends or enables regeneration",async()=>{
+  const app=await failureSetup({loseStart:true});
+  try{
+    fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"unsure"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText(/发送状态未确认/);
+    fireEvent.click(screen.getByRole("button",{name:"检查发送状态"}));
+    expect(await screen.findByText(/尚无法确认此次请求是否送达/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox",{name:"消息"})).toHaveValue("unsure");
+    expect(screen.queryByRole("button",{name:"发送"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"重新生成"})).not.toBeInTheDocument();
+    expect(app.seen.filter(m=>m==="chat.start")).toHaveLength(1);
+    expect(app.host.snapshot().sessions[0].messages).toHaveLength(0);
+  }finally{app.close();}
+});
+it("a rejected status after lost negative ack unlocks the original draft safely",async()=>{
+  const app=await failureSetup({dropAck:true,rejectAtHost:true});
+  try{
+    fireEvent.click(screen.getByRole("button",{name:"添加选中代码"}));
+    await screen.findByText("demo/Example.ts");
+    fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"rejected draft"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText(/发送状态未确认/);
+    fireEvent.click(screen.getByRole("button",{name:"检查发送状态"}));
+    await screen.findByText(/Host 拒绝了此次请求/);
+    expect(screen.getByRole("textbox",{name:"消息"})).toHaveValue("rejected draft");
+    expect(screen.getByText("demo/Example.ts")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"发送"})).toBeEnabled();
+    expect(app.seen.filter(m=>m==="chat.start")).toHaveLength(1);
+    expect(app.host.snapshot().sessions[0].messages).toHaveLength(0);
+  }finally{app.close();}
+});
