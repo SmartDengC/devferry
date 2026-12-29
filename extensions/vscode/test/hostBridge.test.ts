@@ -88,6 +88,19 @@ describe("P3 host",()=>{
     expect(await host.handle({version:1,id:"selection",method:"context.getSelection",payload:{}})).toMatchObject({ok:true,result:null});
     host.dispose();
   });
+  it("uses the captured shortcut selection after the editor has lost focus",async()=>{
+    const f=await fixture();
+    let captured:typeof f.selection|null=f.selection;
+    const host=new HostBridge(f.store,f.history,()=>null,async()=>{},()=>{},()=>{
+      const selection=captured;captured=null;return selection;
+    });
+    const take=(id:string)=>host.handle({version:1,id,method:"context.getSelection",payload:{source:"shortcut"}});
+    try{
+      expect(await take("first")).toMatchObject({ok:true,result:f.selection});
+      expect(await take("second")).toMatchObject({ok:true,result:null});
+      expect(await f.history.list()).toEqual([]);
+    }finally{host.dispose();}
+  });
   it("uses actual Core SSE for both protocols, only explicit selection, persists complete turns and cancel",async()=>{
     const f=await fixture();const requests:any[]=[];
     let slow=false;

@@ -29,7 +29,7 @@ export class HostBridge {
   private connectionTest?:string;
   constructor(private readonly profiles:ProfileStore,private readonly history:HistoryStore,
     private readonly getSelection:()=>SelectionContext|null,private readonly copy:(text:string)=>PromiseLike<void>,
-    private readonly emit:(event:ChatEvent)=>void){}
+    private readonly emit:(event:ChatEvent)=>void,private readonly takeShortcutSelection:()=>SelectionContext|null=()=>null){}
   private serial<T>(fn:()=>Promise<T>):Promise<T>{
     const next=this.queue.then(fn);this.queue=next.catch(()=>undefined);return next;
   }
@@ -92,14 +92,25 @@ export class HostBridge {
         if(!run||run.requestId!==id(p.requestId))throw Error("Unknown request");
         this.core.cancel(run.requestId);return {ok:true};
       }
-      case "context.getSelection":{
-        fields(payload,[]);const value=this.getSelection();this.preview=value?selection(value):undefined;return this.preview??null;
-      }
+      case "context.getSelection":return this.previewSelection(payload);
       case "clipboard.copy":{
         const p=fields(payload,["text"]);await this.copy(string(p.text,512*1024));return {ok:true};
       }
       default:throw Error("Unknown method");
     }
+  }
+  private previewSelection(payload:unknown):SelectionContext|null{
+    const p=fields(payload,["source"]);
+    if(Object.hasOwn(p,"source")){
+      if(p.source!=="shortcut")throw new Error("Invalid selection source");
+      const captured=this.takeShortcutSelection();
+      if(!captured)return null;
+      this.preview=selection(captured);
+      return this.preview;
+    }
+    const value=this.getSelection();
+    this.preview=value?selection(value):undefined;
+    return this.preview??null;
   }
   private async beginTracked(p:Record<string,unknown>,regenerate:boolean){
     const requestId=id(p.requestId),sessionId=id(p.sessionId),previous=this.outcomes.get(requestId);

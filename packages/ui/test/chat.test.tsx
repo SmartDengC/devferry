@@ -180,6 +180,21 @@ it("toggles dark theme manually and responds to host theme events",async()=>{
   }
 });
 
+it("follows VS Code host theme class and hides the manual theme toggle",async()=>{
+  document.documentElement.dataset.host="vscode";
+  document.body.classList.add("vscode-dark");
+  const app=await setup();
+  try{
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(screen.queryByRole("button",{name:/切换(亮|暗)色主题/})).not.toBeInTheDocument();
+  }finally{
+    delete document.documentElement.dataset.host;
+    delete document.documentElement.dataset.theme;
+    document.body.classList.remove("vscode-dark");
+    app.close();
+  }
+});
+
 it("quotes selected reply text into prompt via context menu and Cmd/Ctrl+L",async()=>{
   const app=await setup();
   try{

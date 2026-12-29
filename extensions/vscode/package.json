@@ -43,6 +43,18 @@
       {
         "command": "devferry.openChat",
         "title": "DevFerry: Open Chat"
+      },
+      {
+        "command": "devferry.addSelectionToChat",
+        "title": "DevFerry: Add Selection to Chat"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "devferry.addSelectionToChat",
+        "key": "ctrl+alt+shift+d",
+        "mac": "cmd+alt+shift+d",
+        "when": "editorTextFocus && editorHasSelection"
       }
     ]
   },

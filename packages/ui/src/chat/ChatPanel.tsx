@@ -59,9 +59,14 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const [replyMenu,setReplyMenu]=useState<{x:number;y:number;text:string}|null>(null);
   const [renamingId,setRenamingId]=useState<string|null>(null);
   const [renameDraft,setRenameDraft]=useState("");
-  const [theme,setTheme]=useState<"light"|"dark">(()=>
-    typeof window!=="undefined"&&window.matchMedia?.("(prefers-color-scheme: dark)")?.matches?"dark":"light"
-  );
+  const isIdeHost=typeof document!=="undefined"&&(document.documentElement.dataset.host==="vscode"||document.documentElement.dataset.host==="jetbrains");
+  const [theme,setTheme]=useState<"light"|"dark">(()=>{
+    if(typeof document!=="undefined"&&document.body){
+      if(document.body.classList.contains("vscode-dark")||document.body.classList.contains("vscode-high-contrast"))return "dark";
+      if(document.body.classList.contains("vscode-light")||document.body.classList.contains("vscode-high-contrast-light"))return "light";
+    }
+    return typeof window!=="undefined"&&window.matchMedia?.("(prefers-color-scheme: dark)")?.matches?"dark":"light";
+  });
   const [stopping,setStopping]=useState(false);
   const messageLog=useRef<HTMLDivElement>(null);
   const replyActions=useRef<HTMLFieldSetElement>(null);
@@ -396,7 +401,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
       <div className="brand"><div className="brand-mark" aria-hidden="true"><span>DF</span></div><strong>DevFerry</strong></div>
       <div className="header-actions">
         {mock&&<span className="badge mock">MOCK · 未调用模型</span>}
-        <button className="quiet icon-btn" type="button" onClick={()=>setTheme(t=>t==="dark"?"light":"dark")} aria-label={theme==="dark"?"切换亮色主题":"切换暗色主题"} title={theme==="dark"?"切换亮色主题":"切换暗色主题"}>{theme==="dark"?"☀ 浅色":"☾ 深色"}</button>
+        {!isIdeHost&&<button className="quiet icon-btn" type="button" onClick={()=>setTheme(t=>t==="dark"?"light":"dark")} aria-label={theme==="dark"?"切换亮色主题":"切换暗色主题"} title={theme==="dark"?"切换亮色主题":"切换暗色主题"}>{theme==="dark"?"☀ 浅色":"☾ 深色"}</button>}
         {!settings&&<button className="quiet" type="button" onClick={()=>setHistoryOpen(v=>!v)} aria-expanded={historyOpen}>会话列表</button>}
         <button type="button" disabled={busy||loading} onClick={()=>setSettings(v=>!v)}>供应商设置</button>
       </div>

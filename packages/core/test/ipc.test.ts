@@ -39,7 +39,10 @@ describe("private stdio v1",()=>{
       f.send(frame("pre","chat.start",p));f.send(hello);
       f.send(frame("invalid","chat.start",{...p,extra:"x"}));
       f.send(frame("keyed","chat.start",{...p,requestId:"keyed",sessionId:"keyed",apiKey:"synthetic-key"}));
-      await until(()=>f.messages.some(m=>m.payload?.requestId==="keyed"&&m.payload.type==="error"&&m.payload.category==="auth"));
+      const keyedTerminal=()=>f.messages.find(m=>m.payload?.requestId==="keyed"&&
+        ["done","error","canceled"].includes(m.payload.type))?.payload;
+      await until(()=>Boolean(keyedTerminal()));
+      expect(keyedTerminal()).toMatchObject({type:"error",category:"auth"});
       expect(requests).toHaveLength(0);
       f.send(frame("start","chat.start",p));f.send(frame("duplicate","chat.start",p));
       await until(()=>f.messages.some(m=>m.payload?.type==="done"));
