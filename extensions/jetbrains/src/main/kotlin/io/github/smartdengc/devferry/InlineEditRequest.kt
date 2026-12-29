@@ -116,11 +116,14 @@ private fun readReplacement(raw: String, language: String): InlineReplacement {
             line.isNotBlank() -> outsideText = true
         }
     }
-    if (open != null) return InlineReplacement.Unavailable.UNCLOSED_BLOCK
-    if (block == null) return InlineReplacement.Unavailable.NOT_FENCED
-    if (outsideText) return InlineReplacement.Unavailable.OUTSIDE_TEXT
-    if (looksLikePatch(lines)) return InlineReplacement.Unavailable.WRONG_LANGUAGE
-    return if (block.isBlank()) InlineReplacement.Unavailable.EMPTY else InlineReplacement.Text(block)
+    return when {
+        open != null -> InlineReplacement.Unavailable.UNCLOSED_BLOCK
+        block == null -> InlineReplacement.Unavailable.NOT_FENCED
+        outsideText -> InlineReplacement.Unavailable.OUTSIDE_TEXT
+        looksLikePatch(lines) -> InlineReplacement.Unavailable.WRONG_LANGUAGE
+        block.isBlank() -> InlineReplacement.Unavailable.EMPTY
+        else -> InlineReplacement.Text(block)
+    }
 }
 
 // Some providers omit a language label from a patch. Do not insert patch syntax as code.
