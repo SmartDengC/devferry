@@ -74,14 +74,14 @@ export function chatReducer(state:ChatState,action:ChatAction):ChatState {
   }
   if(action.type==="accepted"||action.type==="unknown"||action.type==="rejected"){
     const turn=state.turn;
-    if(!turn||turn.requestId!==action.requestId||turn.phase!=="streaming"||turn.acceptance==="accepted")return state;
+    if(turn?.phase!=="streaming"||turn.requestId!==action.requestId||turn.acceptance==="accepted")return state;
     if(action.type==="accepted")return accept(state);
     if(action.type==="rejected")return {...state,turn:undefined};
     return {...state,turn:{...turn,acceptance:"unknown"}};
   }
   if(action.type!=="event")return state;
   const event=action.event,previous=state.turn;
-  if(!previous||previous.phase!=="streaming"||event.sessionId!==state.sessionId||event.requestId!==previous.requestId)return state;
+  if(previous?.phase!=="streaming"||event.sessionId!==state.sessionId||event.requestId!==previous.requestId)return state;
   // The host emits events only after durable commit, even if an ack was delayed/lost.
   state=accept(state);
   const turn=state.turn!;

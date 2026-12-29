@@ -40,7 +40,7 @@ export function createMockHost(options:MockOptions={}) {
   const emit=(value:unknown)=>{if(!closed)for(const listener of [...listeners])listener(value);};
   const event=(value:ChatEvent)=>{
     const outcome=outcomes.get(value.requestId);
-    if(outcome&&outcome.result.status==="accepted"&&["done","error","canceled"].includes(value.type))outcome.result={status:"accepted",terminal:value as ChatTerminal};
+    if(outcome?.result.status==="accepted"&&["done","error","canceled"].includes(value.type))outcome.result={status:"accepted",terminal:value as ChatTerminal};
     emit({version:1,id:newId(),method:"chat.event",payload:value});
   };
   function newSession() {
@@ -97,13 +97,9 @@ export function createMockHost(options:MockOptions={}) {
     if(active.has(s.id))throw new Error("Cannot start");
     const requestId=text(p.requestId);
     if([...active.values()].some(x=>x.requestId===requestId))throw Error("Duplicate request");
-    if(outcomes.get(requestId)?.result.status==="accepted")throw Error("Duplicate request");
+    if(outcomes.get(requestId)?.result.status==="accepted")throw new Error("Duplicate request");
     if(regenerate) {
-      const last=s.messages.at(-1),user=last?.role==="assistant"?s.messages.at(-2):last;
-      if(user?.role!=="user"||(p.userMessageId!==undefined&&p.userMessageId!==user.id))throw Error("No matching message to regenerate");
-      const expected=(p as ChatRegeneratePayload).assistantMessageId;
-      if(expected!==undefined&&expected!==(last?.role==="assistant"?last.id:null))throw Error("Assistant changed");
-      if(last?.role==="assistant")s.messages.pop();
+      removePreviousAnswer(s,p as ChatRegeneratePayload);
     }else{
       appendPrompt(s,p as ChatStartPayload);
     }
@@ -115,6 +111,13 @@ export function createMockHost(options:MockOptions={}) {
     ]};
     outcomes.set(requestId,{sessionId:s.id,result:{status:"accepted"}});
     active.set(s.id,run);schedule(run);return {accepted:true};
+  }
+  function removePreviousAnswer(session:SessionSnapshot,payload:ChatRegeneratePayload) {
+    const last=session.messages.at(-1),user=last?.role==="assistant"?session.messages.at(-2):last;
+    if(user?.role!=="user"||(payload.userMessageId!==undefined&&payload.userMessageId!==user.id))throw new Error("No matching message to regenerate");
+    const expected=payload.assistantMessageId;
+    if(expected!==undefined&&expected!==(last?.role==="assistant"?last.id:null))throw new Error("Assistant changed");
+    if(last?.role==="assistant")session.messages.pop();
   }
   function appendPrompt(session:SessionSnapshot,start:ChatStartPayload) {
     const prompt=text(start.prompt);
@@ -194,6 +197,13 @@ export function createMockHost(options:MockOptions={}) {
   return {
     transport,
     snapshot:()=>({profiles:profiles.map(p=>({...p})),sessions:[...sessions.values()].map(cloneSession)}),
-    dispose(){closed=true;listeners.clear();for(const a of active.values())clearTimeout(a.timer);active.clear();outcomes.clear();sessions.clear();profiles.length=0;}
+    dispose(){
+      closed=true;
+      listeners.clear();
+      for(const run of active.values()){
+        clearTimeout(run.timer);
+      }
+      active.clear();outcomes.clear();sessions.clear();profiles.length=0;
+    }
   };
 }

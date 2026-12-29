@@ -103,8 +103,8 @@ export class HostBridge {
   }
   private async beginTracked(p:Record<string,unknown>,regenerate:boolean){
     const requestId=id(p.requestId),sessionId=id(p.sessionId),previous=this.outcomes.get(requestId);
-    if(previous&&(previous.sessionId!==sessionId||previous.result.status==="accepted"))throw Error("Duplicate request");
-    if(!previous&&this.outcomes.size>=100000)throw Error("Too many requests; reopen chat");
+    if(previous&&(previous.sessionId!==sessionId||previous.result.status==="accepted"))throw new Error("Duplicate request");
+    if(!previous&&this.outcomes.size>=100000)throw new Error("Too many requests; reopen chat");
     // A retry of a rejected preflight can still be accepted, but an accepted
     // ID is never replayed and its status cannot be overwritten by a rejection.
     this.outcomes.set(requestId,{sessionId,result:{status:"rejected"}});
@@ -122,7 +122,7 @@ export class HostBridge {
       const prior=session.messages.at(-1);
       session.messages=regenerateHistory(session.messages);
       const user=session.messages.at(-1);
-      if(user?.role!=="user")throw Error("No user message");
+      if(user?.role!=="user")throw new Error("No user message");
       if(p.userMessageId!==undefined&&id(p.userMessageId)!==user.id)throw new HistoryConflictError();
       if(p.assistantMessageId!==undefined&&(p.assistantMessageId===null?null:id(p.assistantMessageId))!==(prior?.role==="assistant"?prior.id:null))throw new HistoryConflictError();
     }else{
@@ -171,7 +171,10 @@ export class HostBridge {
           await this.history.commitMessages(run.session.id,run.session.messages,[...run.session.messages,{id:randomUUID(),role:"assistant",content:run.text}]);
         }
       }catch(error){
-        const message=error instanceof HistoryConflictError?"History changed in another window; reload session":error instanceof HistoryBusyError?"History is busy; reload session":error instanceof SessionLimitError?"Session limit reached":"Could not save history";
+        let message="Could not save history";
+        if(error instanceof HistoryConflictError)message="History changed in another window; reload session";
+        else if(error instanceof HistoryBusyError)message="History is busy; reload session";
+        else if(error instanceof SessionLimitError)message="Session limit reached";
         terminal={type:"error",requestId:run.requestId,sessionId:run.session.id,category:"runtime",message,retryable:false};
       }finally{
         await run.release();if(this.active.get(run.session.id)===run)this.active.delete(run.session.id);

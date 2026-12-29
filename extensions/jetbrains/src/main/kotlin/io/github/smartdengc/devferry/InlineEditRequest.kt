@@ -92,6 +92,10 @@ internal fun extractCodeReplacement(raw: String, mode: InlineMode, reason: Strin
     if (mode != InlineMode.EDIT) return InlineReplacement.Unavailable.ASK_MODE
     if (reason != "stop") return InlineReplacement.Unavailable.INCOMPLETE
     if (raw.isBlank()) return InlineReplacement.Unavailable.EMPTY
+    return readReplacement(raw, language)
+}
+
+private fun readReplacement(raw: String, language: String): InlineReplacement {
     var open: CodeFence? = null
     var block: String? = null
     var outsideText = false
@@ -115,13 +119,15 @@ internal fun extractCodeReplacement(raw: String, mode: InlineMode, reason: Strin
     if (open != null) return InlineReplacement.Unavailable.UNCLOSED_BLOCK
     if (block == null) return InlineReplacement.Unavailable.NOT_FENCED
     if (outsideText) return InlineReplacement.Unavailable.OUTSIDE_TEXT
-    // Some providers omit a language label from a patch. Do not insert patch syntax as code.
-    val patchHunk = Regex("^@@(?: |$)")
-    if (lines.any { it.startsWith("diff --git ") || patchHunk.containsMatchIn(it) || it == "*** Begin Patch" } ||
-        lines.any { it.startsWith("--- ") } && lines.any { it.startsWith("+++ ") }) {
-        return InlineReplacement.Unavailable.WRONG_LANGUAGE
-    }
+    if (looksLikePatch(lines)) return InlineReplacement.Unavailable.WRONG_LANGUAGE
     return if (block.isBlank()) InlineReplacement.Unavailable.EMPTY else InlineReplacement.Text(block)
+}
+
+// Some providers omit a language label from a patch. Do not insert patch syntax as code.
+private fun looksLikePatch(lines: List<String>): Boolean {
+    val patchHunk = Regex("^@@(?: |$)")
+    return lines.any { it.startsWith("diff --git ") || patchHunk.containsMatchIn(it) || it == "*** Begin Patch" } ||
+        lines.any { it.startsWith("--- ") } && lines.any { it.startsWith("+++ ") }
 }
 
 internal fun matchesInlineSelection(document: CharSequence, start: Int, end: Int, original: String): Boolean =

@@ -91,6 +91,14 @@ describe("project history transactions",()=>{
     expect(new Set((await a.list()).map(x=>x.id))).toEqual(new Set([s.id,...created.map(x=>x.id)]));
     await expect(stat(lock)).rejects.toMatchObject({code:"ENOENT"});
   });
+  it("preserves a non-directory lock path and leaves history unchanged",async()=>{
+    const {a,b}=await fixture(),session=await a.create();
+    const lock=a.file+".lock";
+    await writeFile(lock,"unexpected lock file");
+    await expect(b.rename(session.id,"blocked")).rejects.toThrow();
+    expect(await readFile(lock,"utf8")).toBe("unexpected lock file");
+    expect(await a.load(session.id)).toEqual(session);
+  });
   it("does not write a session that exceeds its storage cap",async()=>{
     const {a,b}=await fixture(),s=await a.create();
     await expect(b.commitMessages(s.id,[],[{id:"big",role:"user",content:"x".repeat(768*1024)}])).rejects.toThrow(/limit/i);

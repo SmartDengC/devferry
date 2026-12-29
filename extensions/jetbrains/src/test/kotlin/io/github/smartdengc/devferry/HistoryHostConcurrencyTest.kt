@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
@@ -33,13 +34,19 @@ class HistoryHostConcurrencyTest {
                 exchange.responseHeaders.add("Content-Type","text/event-stream");exchange.sendResponseHeaders(200,0)
                 exchange.responseBody.write("data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\n".toByteArray());exchange.responseBody.flush()
                 if(gate.await(10,TimeUnit.SECONDS))exchange.responseBody.write("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".toByteArray())
-            }catch(_:Exception){}finally{exchange.close()}
+            }catch(_:IOException){
+                // Closing a fixture host during cleanup can disconnect its stream.
+            }finally{exchange.close()}
         };server.start()
         var metadata="[]"
         val profiles=ProfileStore({metadata},{metadata=it},object:SecretAccess{
             override fun get(id:String):String?=null
-            override fun put(id:String,value:String){}
-            override fun remove(id:String){}
+            override fun put(id:String,value:String){
+                error("The loopback fixture should never store a key")
+            }
+            override fun remove(id:String){
+                error("The loopback fixture should never remove a key")
+            }
         })
         profiles.save(json("id" to "p","name" to "fixture","protocol" to "openai-chat","baseUrl" to "http://127.0.0.1:${server.address.port}","modelId" to "test","maxOutputTokens" to 20,"timeoutMs" to 8000,"proxyMode" to "direct"),null)
         val history=HistoryStore(root,"project")

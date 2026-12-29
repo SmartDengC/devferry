@@ -70,7 +70,7 @@ async function connect(port){
       // P6: actual native host rejects too-large input; draft and attached code remain.
       const tooLongLength=128*1024+1, beforeRejected=requests.length;
       // Construct locally in renderer, not as a 130 KiB CDP request/response.
-      assert.equal(await evaluate(`(()=>{const el=document.querySelector("#message-input");const value=("x".repeat(63)+"\\n").repeat(2048)+"x";Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));return el.value.length})()`),tooLongLength);
+      assert.equal(await evaluate(String.raw`(()=>{const el=document.querySelector("#message-input");const value=("x".repeat(63)+"\n").repeat(2048)+"x";Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));return el.value.length})()`),tooLongLength);
       await click("发送");
       await visible("Host 拒绝了此次请求，未发送；原有内容已保留。");
       assert.equal(await evaluate("document.querySelector('#message-input').value.length"),tooLongLength);

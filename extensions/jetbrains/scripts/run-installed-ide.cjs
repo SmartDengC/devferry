@@ -20,12 +20,18 @@ const testClass="io/github/smartdengc/devferry/SmokeStartupActivity";
 function run(command,args,options={}){
   const result=spawnSync(command,args,{stdio:"inherit",...options});
   if(result.error)throw result.error;
-  if(result.status!==0)throw Error(command+" failed: "+result.status);
+  if(result.status!==0)throw new Error(command+" failed: "+result.status);
 }
 async function until(fn,label,deadlineMs=60000){
   const deadline=Date.now()+deadlineMs;
-  while(Date.now()<deadline){const result=await fn();if(result)return result;await wait(200);}
-  throw Error("Timed out: "+label);
+  while(Date.now()<deadline){
+    const result=await fn();
+    if(result){
+      return result;
+    }
+    await wait(200);
+  }
+  throw new Error("Timed out: "+label);
 }
 async function closeProcess(child){
   if(child.exitCode!==null||child.signalCode!==null)return;
@@ -79,7 +85,7 @@ async function closeProcess(child){
       try{child=spawn(launcher,[project],{env:isolatedEnv,stdio:["ignore",logfile,logfile]});}finally{fs.closeSync(logfile);}
       child.on("error",e=>console.error("IDEA launch:",e.message));
       const port=await until(()=>{
-        if(child.exitCode!==null||child.signalCode!==null)throw Error("IDEA exited before JCEF loaded");
+        if(child.exitCode!==null||child.signalCode!==null)throw new Error("IDEA exited before JCEF loaded");
         if(!fs.existsSync(logFile))return 0;
         return Number([...fs.readFileSync(logFile,"utf8").matchAll(/DEVFERRY_P4_CDP_PORT=(\d+)/g)].at(-1)?.[1]||0);
       },"isolated JCEF debug port",90000);

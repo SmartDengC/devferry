@@ -2,7 +2,7 @@ import { useEffect,useLayoutEffect,useReducer,useRef,useState,type FormEvent,typ
 import { parseEnvelope,type ChatEvent,type ChatStatusResult,type ChatStartPayload,type ChatRegeneratePayload,type PublicProviderProfile,type SelectionContext,type SessionSummary } from "@assistant/protocol";
 import { BridgeRequestError,newId,type UiBridge } from "../bridge/client";
 import { publicProfiles,sessionList,sessionSnapshot } from "../bridge/publicViews";
-import { chatReducer,emptyChat } from "./state";
+import { chatReducer,emptyChat,type Turn } from "./state";
 import { ProviderForm } from "../settings/ProviderForm";
 import { MarkdownMessage } from "../components/MarkdownMessage";
 
@@ -17,6 +17,30 @@ function rejectionNotice(error:unknown):string {
     case "KEY_REQUIRES_HTTPS":return "配置了 API Key 的供应商必须使用 HTTPS。";
     default:return "Host 拒绝了此次请求，未发送；原有内容已保留。";
   }
+}
+
+function requestStart(bridge:UiBridge,current:Attempt,profileId:string,assistantMessageId:string|null){
+  const {requestId,sessionId,userMessageId,regenerate,draft,selection}=current;
+  if(regenerate){
+    const payload:ChatRegeneratePayload={requestId,sessionId,profileId,userMessageId,assistantMessageId};
+    return bridge.request("chat.regenerate",payload);
+  }
+  const payload:ChatStartPayload={requestId,sessionId,profileId,userMessageId,prompt:draft.trim(),...(selection?{selection}:{})};
+  return bridge.request("chat.start",payload);
+}
+
+function turnStatus(turn:Turn|undefined,settling:boolean,loading:boolean){
+  if(turn?.phase==="streaming"){
+    let label="正在提交…";
+    if(turn.acceptance==="unknown")label="发送状态未确认";
+    else if(turn.acceptance==="accepted")label="正在生成";
+    return <span className="running">{label}</span>;
+  }
+  if(settling)return <span>正在同步本地历史…</span>;
+  if(turn?.phase==="done")return <span className="success-text">生成完成</span>;
+  if(turn?.phase==="canceled")return <span>已停止</span>;
+  if(turn?.phase==="error")return <span className="error-text">{turn.error}</span>;
+  return <span>{loading?"加载中":"准备就绪"}</span>;
 }
 
 export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
@@ -76,6 +100,11 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     attempt.current=undefined;startLock.current=false;
     dispatch({type:"rejected",requestId:current.requestId});
     setNotice(rejectionNotice(error));
+  }
+  function reportStartFailure(current:Attempt,error:unknown){
+    if(attempt.current!==current||current.accepted||current.terminal)return;
+    if(error instanceof BridgeRequestError&&error.kind==="rejected")reject(current,error);
+    else dispatch({type:"unknown",requestId:current.requestId});
   }
   async function syncHistory(current:Attempt){
     try{
@@ -261,21 +290,30 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     attempt.current=current;
     dispatch({type:"start",requestId,...(regenerate?{regenerate:true}:{prompt:prompt.trim(),userId:userMessageId})});
     try{
-      let result:unknown;
-      if(regenerate){
-        const payload:ChatRegeneratePayload={requestId,sessionId,profileId:selected.id,userMessageId,assistantMessageId:last?.role==="assistant"?last.id:null};
-        result=await bridge.request("chat.regenerate",payload);
-      }else{
-        const payload:ChatStartPayload={requestId,sessionId,profileId:selected.id,userMessageId,prompt:prompt.trim(),...(selection?{selection}:{})};
-        result=await bridge.request("chat.start",payload);
-      }
+      const result=await requestStart(bridge,current,selected.id,last?.role==="assistant"?last.id:null);
       if(!result||typeof result!=="object"||!("accepted" in result)||result.accepted!==true)throw new BridgeRequestError("unknown","Invalid acceptance");
       accept(current);
     }catch(error){
-      if(attempt.current!==current||current.accepted||current.terminal)return;
-      if(error instanceof BridgeRequestError&&error.kind==="rejected")reject(current,error);
-      else dispatch({type:"unknown",requestId});
+      reportStartFailure(current,error);
     }
+  }
+
+  async function reportUnconfirmedStatus(current:Attempt){
+    // A durable message confirms the start, but generation can still be in progress.
+    let found=false;
+    if(!current.regenerate){
+      const session=sessionSnapshot(await bridge.request("chat.load",{sessionId:current.sessionId}));
+      found=session.messages.some(m=>m.role==="user"&&m.id===current.userMessageId);
+    }
+    if(attempt.current===current&&!current.terminal)setNotice(found
+      ?"本地历史已有此次消息，但生成状态尚无法核实。请勿重发；确认没有正在生成的请求后，重新打开会话查看历史。"
+      :"尚无法确认此次请求是否送达，不会自动重发。请稍后再检查；可复制草稿并在重新打开会话后核对本地历史。");
+  }
+
+  function receiveTerminal(terminal:unknown){
+    if(!terminal)return;
+    const envelope=parseEnvelope({version:1,id:"status",method:"chat.event",payload:terminal});
+    if("method" in envelope&&envelope.method==="chat.event"&&["done","error","canceled"].includes(envelope.payload.type))receive(envelope.payload);
   }
 
   async function checkStatus(){
@@ -287,23 +325,9 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
       if(attempt.current!==current||current.terminal)return;
       if(status?.status==="accepted"){
         accept(current);
-        if(status.terminal){
-          const envelope=parseEnvelope({version:1,id:"status",method:"chat.event",payload:status.terminal});
-          if("method" in envelope&&envelope.method==="chat.event"&&["done","error","canceled"].includes(envelope.payload.type))receive(envelope.payload);
-        }
+        receiveTerminal(status.terminal);
       }else if(status?.status==="rejected"&&!current.accepted)reject(current,new Error("Host request failed"));
-      else{
-        // A new host can know nothing about the request. A durable ID proves a
-        // start was committed, but does not prove the provider has stopped.
-        let found=false;
-        if(!current.regenerate){
-          const session=sessionSnapshot(await bridge.request("chat.load",{sessionId:current.sessionId}));
-          found=session.messages.some(m=>m.role==="user"&&m.id===current.userMessageId);
-        }
-        if(attempt.current===current&&!current.terminal)setNotice(found
-          ?"本地历史已有此次消息，但生成状态尚无法核实。请勿重发；确认没有正在生成的请求后，重新打开会话查看历史。"
-          :"尚无法确认此次请求是否送达，不会自动重发。请稍后再检查；可复制草稿并在重新打开会话后核对本地历史。");
-      }
+      else await reportUnconfirmedStatus(current);
     }catch{
       if(attempt.current===current&&!current.terminal)setNotice("无法确认发送状态，草稿不会自动重发。请稍后再检查或重新打开会话核对历史。");
     }finally{checkingRef.current=false;setChecking(false);}
@@ -425,10 +449,10 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
             {turn&&turn.phase!=="done"&&(turn.text||(turn.phase==="streaming"&&confirmed))&&<article className="message assistant"><div className="message-label">DEVFERRY <span className="stream-dot" aria-hidden="true"></span></div><div className="message-bubble">{turn.text?<MarkdownMessage text={turn.text} onCopy={copy}/>:<span className="muted-text">正在等待模型响应…</span>}</div></article>}
           </div>
           <div className="composer-area">
-            <div className="turn-status" role="status">{active?<span className="running">{unknown?"发送状态未确认":confirmed?"正在生成":"正在提交…"}</span>:settling?<span>正在同步本地历史…</span>:turn?.phase==="done"?<span className="success-text">生成完成</span>:turn?.phase==="canceled"?<span>已停止</span>:turn?.phase==="error"?<span className="error-text">{turn.error}</span>:loading?<span>加载中</span>:<span>准备就绪</span>}
+            <output className="turn-status">{turnStatus(turn,settling,loading)}
               {turn?.reason==="length"&&<span className="badge">输出已截断</span>}
               {(turn?.inputTokens!==undefined||turn?.outputTokens!==undefined)&&<span className="muted-text">输入 {turn.inputTokens??"—"} · 输出 {turn.outputTokens??"—"} token</span>}
-            </div>
+            </output>
             {selection&&<div className="selection-card"><div><strong title={selection.path}>{selection.path}</strong><button type="button" className="quiet" disabled={busy} onClick={()=>setSelection(undefined)} aria-label="移除选中代码">移除选中代码</button></div><pre>{selection.text}</pre></div>}
             <form className="composer" onSubmit={(e:FormEvent)=>{e.preventDefault();void send();}}>
               <label className="sr-only" htmlFor="message-input">消息</label>

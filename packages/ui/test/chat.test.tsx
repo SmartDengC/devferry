@@ -298,13 +298,15 @@ it("lost ack and events block duplicate sends, but status reconciliation restore
     const input=screen.getByRole("textbox",{name:"消息"});
     fireEvent.change(input,{target:{value:"unknown start"}});
     fireEvent.click(screen.getByRole("button",{name:"发送"}));
-    expect(await screen.findByText(/发送状态未确认/)).toBeInTheDocument();
+    const status=screen.getByRole("status");
+    expect(status.tagName).toBe("OUTPUT");
+    await within(status).findByText("发送状态未确认");
     expect(input).toHaveValue("unknown start");
     expect(screen.queryByRole("button",{name:"发送"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"重新生成"})).not.toBeInTheDocument();
     await waitFor(()=>expect(app.host.snapshot().sessions[0].messages).toHaveLength(2));
     fireEvent.click(screen.getByRole("button",{name:"检查发送状态"}));
-    await screen.findByText("生成完成");
+    await within(status).findByText("生成完成");
     await within(screen.getByRole("log")).findByText("流式响应演示");
     expect(input).toHaveValue("");
     expect(app.seen.filter(m=>m==="chat.start")).toHaveLength(1);

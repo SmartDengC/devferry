@@ -1,4 +1,4 @@
-import {randomUUID} from "node:crypto";
+import {randomInt,randomUUID} from "node:crypto";
 import {mkdir,mkdtemp,readdir,rename,rmdir,unlink,writeFile} from "node:fs/promises";
 import {dirname,join} from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
@@ -7,7 +7,7 @@ export class HistoryBusyError extends Error {
   constructor(){super("History is busy; retry after the other window finishes");}
 }
 const code=(error:unknown)=>(error as NodeJS.ErrnoException).code;
-const ownerPattern=/^([1-9][0-9]{0,9})-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const ownerPattern=/^([1-9]\d{0,9})-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 async function removeEmpty(path:string){
   // Never remove recursively: another contender may already own a populated directory.
@@ -20,14 +20,24 @@ function pidIsDead(pid:number){
 }
 async function reclaimDeadOwner(path:string){
   let entries:string[];
-  try{entries=await readdir(path);}catch(e){if(code(e)==="ENOENT")return;throw e;}
+  try{entries=await readdir(path);}catch(e){
+    if(code(e)==="ENOENT"){
+      return;
+    }
+    throw e;
+  }
   if(!entries.length){await removeEmpty(path);return;}
   if(entries.length!==1)return; // Unexpected format: fail closed, never destroy unknown data.
   const marker=entries[0],matched=ownerPattern.exec(marker);
   if(!matched||!pidIsDead(Number(matched[1])))return;
   // Only the contender which removes this exact dead owner's unique marker may remove
   // its now-empty directory. If a new owner wins meanwhile, rmdir fails ENOTEMPTY.
-  try{await unlink(join(path,marker));}catch(e){if(code(e)==="ENOENT")return;throw e;}
+  try{await unlink(join(path,marker));}catch(e){
+    if(code(e)==="ENOENT"){
+      return;
+    }
+    throw e;
+  }
   await removeEmpty(path);
 }
 
@@ -51,7 +61,7 @@ export async function acquireHistoryLock(path:string,waitMs=4000):Promise<()=>Pr
         // empty or provably dead owner's lock may be removed, even under races.
         await reclaimDeadOwner(path);
         if(performance.now()>=deadline)throw new HistoryBusyError();
-        await sleep(10+Math.floor(Math.random()*20));
+        await sleep(randomInt(10,30));
       }
     }
   }finally{
@@ -59,7 +69,10 @@ export async function acquireHistoryLock(path:string,waitMs=4000):Promise<()=>Pr
   }
   let released=false;
   return async()=>{
-    if(released)return;released=true;
+    if(released){
+      return;
+    }
+    released=true;
     // Cleanup cannot turn an already committed history update into a false rejection.
     try{await unlink(join(path,owner));await removeEmpty(path);}catch{/* A later attempt fails closed or reclaims a dead owner. */}
   };

@@ -82,19 +82,28 @@ export class HistoryStore {
   }
   private async read():Promise<SessionSnapshot[]>{
     let handle:Awaited<ReturnType<typeof open>>;
-    try{handle=await open(this.file,"r");}catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return [];throw Error("Cannot read history");}
+    try{handle=await open(this.file,"r");}catch(e){
+      if((e as NodeJS.ErrnoException).code==="ENOENT"){
+        return [];
+      }
+      throw new Error("Cannot read history");
+    }
     try{
-      const {size}=await handle.stat();if(size>MAX_FILE||size<2)throw Error();
+      const {size}=await handle.stat();
+      if(size>MAX_FILE||size<2)throw new Error("Invalid history file size");
       // Stat and read the same open inode. Concurrent atomic replacement is safe;
       // even a malformed externally grown file cannot force an unbounded allocation.
       const raw=Buffer.allocUnsafe(size+1);let offset=0;
       while(offset<raw.length){
         const {bytesRead}=await handle.read(raw,offset,raw.length-offset,null);
-        if(!bytesRead)break;offset+=bytesRead;
+        if(!bytesRead){
+          break;
+        }
+        offset+=bytesRead;
       }
-      if(offset!==size)throw Error();
+      if(offset!==size)throw new Error("History file size changed during read");
       const sessions=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw.subarray(0,offset)));
-      if(!Array.isArray(sessions)||new Set(sessions.map(s=>s?.id)).size!==sessions.length)throw Error();
+      if(!Array.isArray(sessions)||new Set(sessions.map(s=>s?.id)).size!==sessions.length)throw new Error("Invalid history session list");
       return sessions.map(checkSession);
     }catch{throw new HistoryDamagedError("Local history is damaged; original file preserved");}
     finally{await handle.close();}
