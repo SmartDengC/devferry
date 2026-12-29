@@ -76,7 +76,12 @@ export function createMockHost(options:MockOptions={}) {
   }
   newSession();
   const current=(id:unknown)=>{const session=sessions.get(text(id));if(!session)throw new Error("Unknown session");return session;};
-  function profile(id:unknown){const result=profiles.find(p=>p.id===id);if(!result)throw new Error("Unknown profile");requireSecureProfile(result);return result;}
+  function profile(id:unknown){
+    const result=profiles.find(p=>p.id===id);
+    if(!result)throw new Error("Unknown profile");
+    requireSecureProfile(result);
+    return result;
+  }
   function summaries(){return [...sessions.values()].reverse().map(({id,title})=>({id,title}));}
   function safeProfile(payload:unknown):PublicProviderProfile {
     const raw=object(payload) as unknown as SettingsSavePayload;
@@ -181,7 +186,13 @@ export function createMockHost(options:MockOptions={}) {
           if(title.length>100)throw new Error("Title too long");
           s.title=title;result={id:s.id,title:s.title};break;
         }
-        case "chat.delete":{const s=current(object(payload).sessionId);if(active.has(s.id))throw new Error("Active session");sessions.delete(s.id);result={ok:true};break;}
+        case "chat.delete":{
+          const s=current(object(payload).sessionId);
+          if(active.has(s.id))throw new Error("Active session");
+          sessions.delete(s.id);
+          result={ok:true};
+          break;
+        }
         case "chat.start":result=begin(payload,false);break;
         case "chat.regenerate":result=begin(payload,true);break;
         case "chat.status":{
