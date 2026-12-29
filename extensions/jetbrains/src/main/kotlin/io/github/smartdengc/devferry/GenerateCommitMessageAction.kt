@@ -29,6 +29,7 @@ import com.intellij.openapi.vcs.ui.Refreshable
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
+import java.awt.Dimension
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JPanel
@@ -108,7 +109,15 @@ class GenerateCommitMessageAction : AnAction(
         val labels = profiles.map {
             "%s · %s (%s)".format(it["name"].asString, it["modelId"].asString, it["baseUrl"].asString)
         }.toTypedArray()
-        val models = ComboBox(labels).apply { accessibleContext.accessibleName = "Commit 信息模型" }
+        val models = ComboBox(labels).apply {
+            accessibleContext.accessibleName = "Commit 信息模型"
+            val metrics = getFontMetrics(font)
+            val maxLabelWidth = labels.maxOfOrNull { metrics.stringWidth(it) } ?: 0
+            val targetWidth = (maxLabelWidth + JBUI.scale(56)).coerceIn(JBUI.scale(420), JBUI.scale(720))
+            val height = preferredSize.height
+            minimumSize = Dimension(targetWidth, height)
+            preferredSize = Dimension(targetWidth, height)
+        }
         val dialog = DialogBuilder(project).apply {
             setTitle("选择生成 Commit 信息的模型")
             setCenterPanel(JPanel(BorderLayout(0, JBUI.scale(8))).apply {
