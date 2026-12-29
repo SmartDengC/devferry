@@ -13,12 +13,13 @@ internal fun renderInlineMarkdownHtml(markdown: String, dark: Boolean): String {
     val codeBackground = if (dark) DARK_PANEL else "#eceff4"
     val tableBorder = if (dark) "#393b40" else "#d9dde5"
     val headerBackground = if (dark) DARK_PANEL else "#eef1f6"
-    val body = InlineMarkdown(markdown.lines(), codeBackground, tableBorder, headerBackground).render()
-    return "<html><body style='background:$background;color:$foreground;font-size:12px;margin:0'>$body</body></html>"
+    val body = InlineMarkdown(markdown.lines(), foreground, codeBackground, tableBorder, headerBackground).render()
+    return "<html><body style='background:$background;color:$foreground;font-size:11px;margin:0'>$body</body></html>"
 }
 
 private class InlineMarkdown(
     private val lines: List<String>,
+    private val foreground: String,
     private val codeBackground: String,
     private val tableBorder: String,
     private val headerBackground: String
@@ -47,7 +48,7 @@ private class InlineMarkdown(
         while (index < lines.size && !isClosingFence(lines[index].trim(), opening)) index++
         val code = lines.subList(start, index).joinToString("\n")
         if (index < lines.size) index++
-        element("pre", escapeHtml(code), "background:#1e1f22;color:$DARK_TEXT;padding:8px")
+        element("pre", escapeHtml(code), "background:$codeBackground;color:$foreground;padding:6px 8px;margin:4px 0;font-family:monospace;font-size:10px")
     }
 
     private fun isClosingFence(line: String, opening: String) =
@@ -102,7 +103,7 @@ private class InlineMarkdown(
                     bold = !bold
                 } else append(token.value)
             } else {
-                append("<code style='background:$codeBackground;font-family:monospace'>")
+                append("<code style='background:$codeBackground;font-family:monospace;font-size:10px'>")
                 append(escapeHtml(token.groupValues[2])).append("</code>")
             }
             start = token.range.last + 1
