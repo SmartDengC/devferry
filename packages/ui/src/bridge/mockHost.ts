@@ -13,6 +13,32 @@ interface MockOptions {
   /** Testing/diagnostics only, sanitized before callback. */
   onRequest?:(method:HostMethod,payload:unknown)=>void;
 }
+class InsecureMockProvider extends Error {}
+
+function requireSecureProfile(profile: PublicProviderProfile) {
+  if (profile.hasKey && /^http:/i.test(profile.baseUrl)) throw new InsecureMockProvider();
+}
+
+function mockProxyUrl(mode:PublicProviderProfile["proxyMode"],value:unknown):string|undefined {
+  if(mode==="direct"){
+    if(value!==undefined&&value!=="")throw new Error("Clear the proxy URL in direct mode");
+    return;
+  }
+  const raw=text(value);
+  const url=new URL(raw);
+  if(url.protocol!=="http:"||url.username||url.password||url.pathname!=="/"||!/^http:\/\/[^/?#\\]+\/?$/i.test(raw)){
+    throw new Error("Invalid proxy");
+  }
+  return url.origin;
+}
+
+function checkRetainedKeyRoute(previous:PublicProviderProfile|undefined,saved:PublicProviderProfile){
+  const routeFields=["baseUrl","protocol","proxyMode","proxyUrl"] as const;
+  if(previous?.hasKey&&routeFields.some(field=>saved[field]!==previous[field])){
+    throw new Error("Re-enter the API key when changing provider routing");
+  }
+}
+
 type Active={requestId:string;sessionId:string;timer?:ReturnType<typeof setTimeout>;index:number;parts:string[];text:string};
 const MOCK_SELECTION:SelectionContext={path:"demo/Example.ts",text:"const example = 42;\n",language:"typescript"};
 const profilesDefault:PublicProviderProfile[]=[
@@ -50,7 +76,12 @@ export function createMockHost(options:MockOptions={}) {
   }
   newSession();
   const current=(id:unknown)=>{const session=sessions.get(text(id));if(!session)throw new Error("Unknown session");return session;};
-  function profile(id:unknown){const result=profiles.find(p=>p.id===id);if(!result)throw new Error("Unknown profile");return result;}
+  function profile(id:unknown){
+    const result=profiles.find(p=>p.id===id);
+    if(!result)throw new Error("Unknown profile");
+    requireSecureProfile(result);
+    return result;
+  }
   function summaries(){return [...sessions.values()].reverse().map(({id,title})=>({id,title}));}
   function safeProfile(payload:unknown):PublicProviderProfile {
     const raw=object(payload) as unknown as SettingsSavePayload;
@@ -60,18 +91,16 @@ export function createMockHost(options:MockOptions={}) {
     let url:URL;try{url=new URL(baseUrl);}catch{throw new Error("Invalid URL");}
     if(url.username||url.password||/[?#]/.test(baseUrl)||!["https:","http:"].includes(url.protocol))throw new Error("Invalid URL");
     if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw new Error("Invalid proxy");
-    let proxyUrl:string|undefined;
-    if(p.proxyMode==="explicit"){
-      const proxy=new URL(text(p.proxyUrl));
-      if(proxy.protocol!=="http:"||proxy.username||proxy.password||proxy.pathname!=="/"||proxy.search||proxy.hash){
-        throw new Error("Invalid proxy");
-      }
-      proxyUrl=proxy.origin;
-    }
+    const proxyUrl=mockProxyUrl(p.proxyMode,p.proxyUrl);
     const maxOutputTokens=Number(p.maxOutputTokens),timeoutMs=Number(p.timeoutMs);
     if(!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>1000000||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000)throw new Error("Invalid limits");
-    const hasKey=Boolean(typeof raw.apiKey==="string"&&raw.apiKey.trim())||Boolean(profiles.find(x=>x.id===id)?.hasKey);
-    return {id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),hasKey};
+    const previous=profiles.find(x=>x.id===id);
+    const suppliedKey=typeof raw.apiKey==="string"&&Boolean(raw.apiKey.trim());
+    const hasKey=suppliedKey||Boolean(previous?.hasKey);
+    const saved:PublicProviderProfile={id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),hasKey};
+    requireSecureProfile(saved);
+    if(!suppliedKey)checkRetainedKeyRoute(previous,saved);
+    return saved;
   }
   function schedule(run:Active) {
     run.timer=setTimeout(()=>{
@@ -96,7 +125,7 @@ export function createMockHost(options:MockOptions={}) {
     const s=current(p.sessionId);profile(p.profileId);
     if(active.has(s.id))throw new Error("Cannot start");
     const requestId=text(p.requestId);
-    if([...active.values()].some(x=>x.requestId===requestId))throw Error("Duplicate request");
+    if([...active.values()].some(x=>x.requestId===requestId))throw new Error("Duplicate request");
     if(outcomes.get(requestId)?.result.status==="accepted")throw new Error("Duplicate request");
     if(regenerate) {
       removePreviousAnswer(s,p as ChatRegeneratePayload);
@@ -144,9 +173,6 @@ export function createMockHost(options:MockOptions={}) {
         case "settings.list":result=profiles.map(p=>({...p}));break;
         case "settings.save":{
           const saved=safeProfile(payload);const index=profiles.findIndex(x=>x.id===saved.id);
-          if(saved.hasKey&&/^http:/i.test(saved.baseUrl)){
-            emit({version:1,id:message.id,ok:false,error:"KEY_REQUIRES_HTTPS"});return;
-          }
           if(index<0)profiles.push(saved);else profiles[index]=saved;
           result={...saved};break;
         }
@@ -160,7 +186,13 @@ export function createMockHost(options:MockOptions={}) {
           if(title.length>100)throw new Error("Title too long");
           s.title=title;result={id:s.id,title:s.title};break;
         }
-        case "chat.delete":{const s=current(object(payload).sessionId);if(active.has(s.id))throw Error("Active session");sessions.delete(s.id);result={ok:true};break;}
+        case "chat.delete":{
+          const s=current(object(payload).sessionId);
+          if(active.has(s.id))throw new Error("Active session");
+          sessions.delete(s.id);
+          result={ok:true};
+          break;
+        }
         case "chat.start":result=begin(payload,false);break;
         case "chat.regenerate":result=begin(payload,true);break;
         case "chat.status":{
@@ -177,17 +209,18 @@ export function createMockHost(options:MockOptions={}) {
           const value=text(object(payload).text);
           if(options.clipboard)await options.clipboard(value);
           else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);
-          else throw Error("Clipboard unavailable");
+          else throw new Error("Clipboard unavailable");
           result={ok:true};break;
         }
       }
       const reply:ResponseEnvelope={version:1,id:message.id,ok:true,result};emit(reply);
-    }catch{
+    }catch(error){
       if(message.method==="chat.start"||message.method==="chat.regenerate"){
         const p=object(payload);
         if(typeof p.requestId==="string"&&typeof p.sessionId==="string"&&!outcomes.has(p.requestId))outcomes.set(p.requestId,{sessionId:p.sessionId,result:{status:"rejected"}});
       }
-      const reply:ResponseEnvelope={version:1,id:message.id,ok:false,error:"Mock host rejected request"};emit(reply);
+      const code=error instanceof InsecureMockProvider?"KEY_REQUIRES_HTTPS":"Mock host rejected request";
+      const reply:ResponseEnvelope={version:1,id:message.id,ok:false,error:code};emit(reply);
     }
   }
   const transport:Transport={

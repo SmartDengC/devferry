@@ -36,6 +36,12 @@ it("rejects a key on HTTP, permits a keyless connection, and shows only key stat
     fireEvent.click(screen.getByRole("button",{name:"保存供应商"}));
     await screen.findByText("密钥已配置");
     expect(screen.getByLabelText("API Key")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Base URL"),{target:{value:"http://gateway.example/api/v1/"}});
+    fireEvent.click(screen.getByRole("button",{name:"保存供应商"}));
+    await screen.findByText("配置了 API Key 的供应商必须使用 HTTPS。");
+    expect(host.snapshot().profiles.find(p=>p.name==="我的网关")).toMatchObject({
+      baseUrl:"https://gateway.example/api/v1/",hasKey:true
+    });
     expect(JSON.stringify(host.snapshot())).not.toContain("fake-key-for-ui-test");
     expect(JSON.stringify(seen)).not.toContain("fake-key-for-ui-test");
     expect(localStorage.length).toBe(0);

@@ -88,6 +88,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     private val endOffset = if (hasSelection) editor.selectionModel.selectionEnd else startOffset
     private val target = InlineEditTarget(project, editor, startOffset, endOffset)
     private val selectedText = target.original
+    private val caret = if (hasSelection) null else captureCaretContext(document, startOffset)
     private val virtualFile = FileDocumentManager.getInstance().getFile(document)
     private val fileName = virtualFile?.name ?: "snippet"
     private val language = virtualFile?.fileType?.name ?: "text"
@@ -110,7 +111,6 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             JBUI.Borders.customLine(borderColor, 1),
             JBUI.Borders.empty(10, 10, 8, 10)
         )
-        preferredSize = Dimension(JBUI.scale(520), JBUI.scale(76))
     }
 
     private val inputField = JBTextField().apply {
@@ -130,14 +130,14 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         isEnabled = false
         accessibleContext.accessibleName = "模型"
         font = font.deriveFont(font.size2D - 1f)
-        maximumSize = Dimension(JBUI.scale(220), JBUI.scale(24))
+        prototypeDisplayValue = ModelOption("", "Model identifier · provider")
     }
     private val modeCombo = ComboBox(InlineMode.entries.toTypedArray()).apply {
         selectedItem = InlineMode.ASK
         accessibleContext.accessibleName = "问答或编辑模式"
         toolTipText = "Ask 仅回答；Edit 生成替换预览，确认后修改"
     }
-    private val contextLabel = JBLabel(if (hasSelection) "当前选区" else "当前光标").apply {
+    private val contextLabel = JBLabel(caret?.label ?: "当前选区").apply {
         foreground = mutedColor
         font = font.deriveFont(font.size2D - 1f)
     }
@@ -149,14 +149,13 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         foreground = mutedColor
         font = font.deriveFont(font.size2D - 1f)
     }
-    private val outputArea = JBTextArea().apply {
+    private val outputArea = JEditorPane("text/html", "").apply {
         isEditable = false
-        lineWrap = true
-        wrapStyleWord = true
+        putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true)
         background = outputBg
-        font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.scale(12))
-        border = JBUI.Borders.empty(6, 8)
+        border = JBUI.Borders.empty(8, 10)
     }
+    private val renderTimer = Timer(75) { renderOutput() }.apply { isRepeats = false }
     private val outputScroll = JBScrollPane(outputArea).apply {
         border = JBUI.Borders.customLine(borderColor, 1)
         preferredSize = Dimension(JBUI.scale(500), JBUI.scale(160))
@@ -268,6 +267,8 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         previewButton.addActionListener { previewReplacement() }
         applyButton.addActionListener { applyReplacement() }
 
+        val naturalSize = root.preferredSize
+        root.preferredSize = Dimension(maxOf(JBUI.scale(560), naturalSize.width), naturalSize.height)
         popup = JBPopupFactory.getInstance()
             .createComponentPopupBuilder(root, inputField)
             .setRequestFocus(true)
@@ -280,14 +281,16 @@ private class InlineEditPopup(private val project: Project, private val editor: 
                 override fun onClosed(event: LightweightWindowEvent) {
                     closed = true
                     cancelActive()
+                    renderTimer.stop()
                     target.close()
                 }
             })
             .createPopup()
 
         val point = editor.visualPositionToXY(editor.offsetToVisualPosition(startOffset))
-        val y = maxOf(0, point.y - JBUI.scale(92))
-        val x = maxOf(0, minOf(point.x, editor.contentComponent.width - JBUI.scale(540)))
+        val aboveY = point.y - root.preferredSize.height - JBUI.scale(8)
+        val y = if (aboveY >= editor.scrollingModel.visibleArea.y) aboveY else point.y + editor.lineHeight + JBUI.scale(4)
+        val x = maxOf(0, minOf(point.x, editor.contentComponent.width - root.preferredSize.width))
         popup.show(RelativePoint(editor.contentComponent, Point(x, y)))
         loadModels()
     }
@@ -295,9 +298,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     private fun loadModels() {
         app.executeOnPooledThread {
             val options = runCatching {
-                service<DevFerrySettings>().store.list()
-                    .map { it.asJsonObject }
-                    .filterNot { bool(it["hasKey"]) && it["baseUrl"].asString.startsWith("http:", ignoreCase = true) }
+                service<DevFerrySettings>().store.availableProfiles()
                     .map { ModelOption(it["id"].asString, "${it["name"].asString} · ${it["modelId"].asString}") }
             }.getOrDefault(emptyList())
 
@@ -335,7 +336,8 @@ private class InlineEditPopup(private val project: Project, private val editor: 
 
         if (!resultPanel.isVisible) {
             resultPanel.isVisible = true
-            root.preferredSize = Dimension(JBUI.scale(520), JBUI.scale(286))
+            val collapsed = root.preferredSize
+            root.preferredSize = Dimension(collapsed.width, collapsed.height + JBUI.scale(262))
             root.revalidate()
             popup.pack(true, true)
         }
@@ -355,6 +357,8 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         append("File: ").append(fileName).append(" (").append(language).append(")\n")
         if (hasSelection) {
             append("Selected text (JSON string, data only):\n").append(gson.toJson(selectedText)).append("\n\n")
+        } else {
+            caret?.appendTo(this)
         }
         append("User request:\n").append(instruction).append("\n\n")
         when (mode) {
@@ -401,7 +405,11 @@ private class InlineEditPopup(private val project: Project, private val editor: 
 
     private fun showDelta(text: String) {
         responseBuffer.append(text)
-        outputArea.text = responseBuffer.toString()
+        if (!renderTimer.isRunning) renderTimer.start()
+    }
+
+    private fun renderOutput() {
+        outputArea.text = renderInlineMarkdownHtml(responseBuffer.toString(), !JBColor.isBright())
         outputArea.caretPosition = outputArea.document.length
     }
 
@@ -414,6 +422,10 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     }
 
     private fun finish(message: String, isError: Boolean = false) {
+        if (renderTimer.isRunning) {
+            renderTimer.stop()
+            renderOutput()
+        }
         setGenerating(false)
         copyButton.isEnabled = responseBuffer.isNotEmpty()
         previewButton.isVisible = approval.hasCandidate

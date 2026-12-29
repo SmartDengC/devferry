@@ -60,3 +60,6 @@ class ProfileStore(private val getMetadata:()->String,private val putMetadata:(S
         val all=all();require(all.any{it["id"].asString==pid});secrets.remove(pid);write(all.filter{it["id"].asString!=pid})
     }
 }
+
+internal fun ProfileStore.availableProfiles(): List<JsonObject> =
+    list().map { it.asJsonObject }.filterNot { bool(it["hasKey"]) && it["baseUrl"].asString.startsWith("http:", ignoreCase = true) }

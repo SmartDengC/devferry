@@ -41,7 +41,7 @@ export function ProviderForm({profiles,selectedId,bridge,onSaved,onDeleted,onBac
       <label>Model ID<input required placeholder="model-name" value={profile.modelId} onChange={e=>update("modelId",e.target.value)} disabled={pending}/></label>
       <label>API Key<input ref={keyInput} type="password" autoComplete="off" aria-describedby="provider-transport" placeholder={hasKey?"留空以保留已配置密钥":"仅在供应商需要时输入"} disabled={pending}/></label>
       <span className={hasKey?"badge success":"badge muted"}>{hasKey?"密钥已配置":"密钥未配置"}</span>
-      <p id="provider-transport" className="muted-text form-hint">密钥保存在 IDE 凭据库中，并通过验证证书的 HTTPS 发送。HTTP 仅支持无密钥端点（含本机地址）。HTTP 请求和响应均为明文，对话、附加代码和模型回复可能被网络中的其他方读取或修改。连接不会跟随重定向。</p>
+      <p id="provider-transport" className="muted-text form-hint">密钥保存在 IDE 凭据库中，并通过验证证书的 HTTPS 发送。HTTP 仅支持无密钥端点（含本机地址）。HTTP 请求和响应均为明文，对话、附加代码和模型回复可能被网络中的其他方读取或修改。连接不会跟随重定向。使用显式 HTTP 代理时，HTTPS 通过 CONNECT 隧道，代理地址只接受主机和端口。</p>
       {blocked&&<p role="alert">此供应商已保存密钥，当前 HTTP 地址无法连接。请改用 HTTPS 并重新输入密钥，或新建无密钥配置。</p>}
       <div className="settings-grid"><label>最大输出 Token<input required type="number" min="1" max="1000000" value={profile.maxOutputTokens} onChange={e=>update("maxOutputTokens",Number(e.target.value))}/></label>
       <label>超时（毫秒）<input required type="number" min="1" max="3600000" value={profile.timeoutMs} onChange={e=>update("timeoutMs",Number(e.target.value))}/></label></div>

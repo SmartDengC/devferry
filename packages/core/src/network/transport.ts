@@ -1,5 +1,6 @@
 import { Agent, ProxyAgent, fetch, type Dispatcher } from "undici";
 import type { ErrorCategory, ProxyMode } from "@assistant/protocol";
+import { proxyRoot } from "../provider/endpoint";
 
 export interface HttpRequest {
   headers: Record<string,string>;
@@ -33,6 +34,9 @@ export async function* streamHttp(url: URL, init: HttpRequest, signal: AbortSign
   if (url.protocol !== "https:" && Object.keys(init.headers).some(name => ["authorization","x-api-key","proxy-authorization"].includes(name.toLowerCase()))) {
     throw new TransportFailure("auth","API keys require HTTPS",false);
   }
+  if (Object.keys(init.headers).some(name => name.toLowerCase() === "proxy-authorization")) {
+    throw new TransportFailure("auth","Proxy credentials are unsupported",false);
+  }
   const controller = new AbortController();
   let expired = false;
   const abort = () => controller.abort();
@@ -52,8 +56,10 @@ export async function* streamHttp(url: URL, init: HttpRequest, signal: AbortSign
   try {
     if (signal.aborted) controller.abort();
     if (network.proxyMode === "explicit") {
-      if (!network.proxyUrl) throw new TransportFailure("protocol","HTTP proxy URL required",false);
-      dispatcher = new ProxyAgent({uri:network.proxyUrl,requestTls:{rejectUnauthorized:true},proxyTls:{rejectUnauthorized:true}});
+      let uri: string;
+      try { uri = proxyRoot(network.proxyUrl); }
+      catch { throw new TransportFailure("protocol","Use a credential-free HTTP proxy address",false); }
+      dispatcher = new ProxyAgent({uri,requestTls:{rejectUnauthorized:true},proxyTls:{rejectUnauthorized:true}});
     } else {
       dispatcher = new Agent({connect:{rejectUnauthorized:true}});
     }

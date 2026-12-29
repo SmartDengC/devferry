@@ -22,5 +22,12 @@
             <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt K"/>
             <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="DevFerry.AddSelectionToChat"/>
         </action>
+        <action id="DevFerry.GenerateCommitMessage"
+                class="io.github.smartdengc.devferry.GenerateCommitMessageAction"
+                text="Generate Commit Message with DevFerry"
+                description="Generate commit message from selected changes using DevFerry"
+                icon="AllIcons.Actions.IntentionBulb">
+            <add-to-group group-id="Vcs.MessageActionGroup" anchor="first"/>
+        </action>
     </actions>
 </idea-plugin>
