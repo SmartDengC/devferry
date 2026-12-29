@@ -7,25 +7,26 @@ import { ProviderForm } from "../settings/ProviderForm";
 import { MarkdownMessage } from "../components/MarkdownMessage";
 
 const followDistancePx=8;
-type Attempt={requestId:string;sessionId:string;userMessageId:string;regenerate:boolean;draft:string;autoTitle:boolean;selection?:SelectionContext;accepted:boolean;terminal:boolean};
+type Attempt={requestId:string;sessionId:string;userMessageId:string;regenerate:boolean;draft:string;autoTitle:boolean;selection?:SelectionContext;contexts?:SelectionContext[];accepted:boolean;terminal:boolean};
 function rejectionNotice(error:unknown):string {
   switch(error instanceof Error?error.message:""){
     case "HISTORY_CONFLICT":return "会话已在其他窗口更改，请先复制草稿，再重新加载本地会话重试。";
     case "HISTORY_BUSY":return "本地会话正被其他窗口使用，请等待其结束后再试。";
     case "HISTORY_DAMAGED":return "本地历史有损坏，原始文件已保留。";
     case "SESSION_LIMIT":return "当前会话已达到大小限制，草稿已保留。请先复制草稿，再开启新会话继续。";
+    case "CONTEXT_LIMIT":return "上下文已达到 8 项或 128 KiB 上限，请移除部分内容再试。";
     case "KEY_REQUIRES_HTTPS":return "配置了 API Key 的供应商必须使用 HTTPS。";
     default:return "Host 拒绝了此次请求，未发送；原有内容已保留。";
   }
 }
 
 function requestStart(bridge:UiBridge,current:Attempt,profileId:string,assistantMessageId:string|null){
-  const {requestId,sessionId,userMessageId,regenerate,draft,selection}=current;
+  const {requestId,sessionId,userMessageId,regenerate,draft,selection,contexts}=current;
   if(regenerate){
     const payload:ChatRegeneratePayload={requestId,sessionId,profileId,userMessageId,assistantMessageId};
     return bridge.request("chat.regenerate",payload);
   }
-  const payload:ChatStartPayload={requestId,sessionId,profileId,userMessageId,prompt:draft.trim(),...(selection?{selection}:{})};
+  const payload:ChatStartPayload={requestId,sessionId,profileId,userMessageId,prompt:draft.trim(),...(selection?{selection}:{}),...(contexts?.length?{contexts}:{})};
   return bridge.request("chat.start",payload);
 }
 
@@ -54,6 +55,10 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const [notice,setNotice]=useState("");
   const [prompt,setPrompt]=useState("");
   const [selection,setSelection]=useState<SelectionContext>();
+  const [contexts,setContexts]=useState<SelectionContext[]>([]);
+  const [contextPending,setContextPending]=useState(false);
+  const contextLock=useRef(false);
+  const ideaContext=typeof document!=="undefined"&&document.documentElement.dataset.host==="jetbrains";
   const [shortcutPending,setShortcutPending]=useState(false);
   const [deleteTargetId,setDeleteTargetId]=useState<string|null>(null);
   const [replyMenu,setReplyMenu]=useState<{x:number;y:number;text:string}|null>(null);
@@ -84,7 +89,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const blocked=selected?.hasKey&&/^http:/i.test(selected.baseUrl);
   const canSend=Boolean(selected&&!blocked);
   const active=state.turn?.phase==="streaming";
-  const busy=active||settling;
+  const busy=active||settling||contextPending;
   const confirmed=state.turn?.acceptance==="accepted";
   const unknown=state.turn?.acceptance==="unknown";
   const requestUnfinished=()=>Boolean(attempt.current&&!attempt.current.terminal);
@@ -96,6 +101,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     if(!current.regenerate){
       setPrompt(old=>old===current.draft?"":old);
       setSelection(old=>old===current.selection?undefined:old);
+      setContexts(old=>old===current.contexts?[]:old);
       if(current.autoTitle)setSessions(old=>old.map(session=>session.id===current.sessionId&&session.title===emptyChat.title?{...session,title:current.draft.trim().slice(0,40)}:session));
     }
     setNotice("");
@@ -168,6 +174,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   useEffect(()=>{
     if(!shortcutPending||loading||busy)return;
     setShortcutPending(false);
+    if(ideaContext){void attachContext("shortcut");return;}
     void bridge.request<SelectionContext|null>("context.getSelection",{source:"shortcut"}).then(value=>{
       if(requestUnfinished()||!value?.text||typeof value.path!=="string")return;
       setSelection(value);setSettings(false);setNotice("");
@@ -253,8 +260,8 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     }
   },[renamingId]);
   useEffect(()=>{
-    if(selection&&!settings&&!loading&&!active)messageInput.current?.focus();
-  },[selection,settings,loading,active]);
+    if((selection||contexts.length)&&!settings&&!loading&&!active)messageInput.current?.focus();
+  },[selection,contexts,settings,loading,active]);
   const copy=(value:string)=>bridge.request("clipboard.copy",{text:value});
 
   async function loadSession(id?:string){
@@ -263,7 +270,8 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     setLoading(true);setNotice("");setDeleteTargetId(null);
     try{
       const session=sessionSnapshot(id?await bridge.request("chat.load",{sessionId:id}):await bridge.request("chat.new",{}));
-      dispatch({type:"load",session});setPrompt("");setSelection(undefined);setRequiresReload(false);
+      if(ideaContext)await bridge.request("context.clear",{});
+      dispatch({type:"load",session});setPrompt("");setSelection(undefined);setContexts([]);setRequiresReload(false);
       setSessions(sessionList(await bridge.request("chat.list",{})));
     }catch{setNotice("会话加载失败。");}finally{setLoading(false);}
   }
@@ -278,20 +286,21 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
       if(targetId===state.sessionId){
         const next=sessionSnapshot(list.length?await bridge.request("chat.load",{sessionId:list[0].id}):await bridge.request("chat.new",{}));
         if(!list.length)list=[{id:next.id,title:next.title}];
-        dispatch({type:"load",session:next});setPrompt("");setSelection(undefined);setRequiresReload(false);
+        if(ideaContext)await bridge.request("context.clear",{});
+        dispatch({type:"load",session:next});setPrompt("");setSelection(undefined);setContexts([]);setRequiresReload(false);
       }
       setSessions(list);setNotice("");
     }catch{setNotice("删除会话失败。");}finally{setLoading(false);}
   }
 
   async function send(regenerate=false){
-    if(startLock.current||requestUnfinished()||busy||loading||requiresReload||!state.sessionId||!selected||!canSend||(!regenerate&&!prompt.trim()))return;
+    if(contextLock.current||startLock.current||requestUnfinished()||busy||loading||requiresReload||!state.sessionId||!selected||!canSend||(!regenerate&&!prompt.trim()))return;
     const last=state.messages.at(-1),lastUser=last?.role==="assistant"?state.messages.at(-2):last;
-    if(regenerate&&(lastUser?.role!=="user"||prompt.trim()||selection))return;
+    if(regenerate&&(lastUser?.role!=="user"||prompt.trim()||selection||contexts.length))return;
     followLatest.current=true;
     startLock.current=true;setStopping(false);setNotice("");
     const requestId=newId(),sessionId=state.sessionId,userMessageId=regenerate?lastUser!.id:newId();
-    const current:Attempt={requestId,sessionId,userMessageId,regenerate,draft:prompt,autoTitle:!state.messages.length&&state.title===emptyChat.title,selection,accepted:false,terminal:false};
+    const current:Attempt={requestId,sessionId,userMessageId,regenerate,draft:prompt,autoTitle:!state.messages.length&&state.title===emptyChat.title,selection,contexts,accepted:false,terminal:false};
     attempt.current=current;
     dispatch({type:"start",requestId,...(regenerate?{regenerate:true}:{prompt:prompt.trim(),userId:userMessageId})});
     try{
@@ -351,7 +360,33 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
     }finally{setStopping(false);}
   }
 
+  async function attachContext(source:"selection"|"file"|"shortcut"){
+    if(contextLock.current||busy||loading||!state.sessionId)return;
+    contextLock.current=true;setContextPending(true);
+    try{
+      const value=await bridge.request<{contexts:SelectionContext[];added:boolean}>("context.attach",{sessionId:state.sessionId,source});
+      if(!Array.isArray(value.contexts))throw new Error("Invalid contexts");
+      setContexts(value.contexts);setSettings(false);
+      setNotice(value.added?"":source==="file"?"当前没有可添加的项目文本文件。":"当前没有选中的代码。");
+    }catch(error){setNotice(error instanceof Error&&error.message==="CONTEXT_LIMIT"?rejectionNotice(error):"获取上下文失败。");}
+    finally{contextLock.current=false;setContextPending(false);}
+  }
+  async function detachContext(context:SelectionContext){
+    if(contextLock.current||busy||loading)return;
+    contextLock.current=true;setContextPending(true);
+    try{setContexts(await bridge.request<SelectionContext[]>("context.detach",{sessionId:state.sessionId,context}));setNotice("");}
+    catch{setNotice("移除失败，请重试。");}
+    finally{contextLock.current=false;setContextPending(false);}
+  }
+  async function clearContexts(){
+    if(contextLock.current||busy||loading)return;
+    contextLock.current=true;setContextPending(true);
+    try{await bridge.request("context.clear",{});setContexts([]);setNotice("");}
+    catch{setNotice("清空失败，请重试。");}
+    finally{contextLock.current=false;setContextPending(false);}
+  }
   async function addSelection(){
+    if(ideaContext){await attachContext("selection");return;}
     if(busy||loading)return;
     try{
       const value=await bridge.request<SelectionContext|null>("context.getSelection",{});
@@ -458,6 +493,11 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
               {turn?.reason==="length"&&<span className="badge">输出已截断</span>}
               {(turn?.inputTokens!==undefined||turn?.outputTokens!==undefined)&&<span className="muted-text">输入 {turn.inputTokens??"—"} · 输出 {turn.outputTokens??"—"} token</span>}
             </output>
+            {ideaContext&&contexts.length>0&&<section aria-label="聊天上下文" className="context-list">
+              <div className="context-summary"><span>已附加 {contexts.length}/8 项 · {Math.ceil(new TextEncoder().encode(JSON.stringify(contexts)).length/1024)} / 128 KiB</span><button type="button" disabled={busy||loading} onClick={()=>void clearContexts()}>清空上下文</button></div>
+              {contexts.map((item,index)=><div className="selection-card" key={index}><div><strong title={item.path}>{item.path}</strong><button type="button" className="quiet" disabled={busy||loading} onClick={()=>void detachContext(item)} aria-label={`移除 ${item.path}`}>移除</button></div><pre>{item.text}</pre></div>)}
+              <p className="muted-text">仅发送预览的快照；已发送内容会随本会话历史继续发送。</p>
+            </section>}
             {selection&&<div className="selection-card"><div><strong title={selection.path}>{selection.path}</strong><button type="button" className="quiet" disabled={busy} onClick={()=>setSelection(undefined)} aria-label="移除选中代码">移除选中代码</button></div><pre>{selection.text}</pre></div>}
             <form className="composer" onSubmit={(e:FormEvent)=>{e.preventDefault();void send();}}>
               <label className="sr-only" htmlFor="message-input">消息</label>
@@ -466,8 +506,8 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
                 e.preventDefault();
                 if(!e.repeat)void send();
               }}/>
-              <div className="composer-toolbar"><button type="button" disabled={busy||loading} onClick={()=>void addSelection()}>添加选中代码</button>
-                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={busy||loading||requiresReload||!canSend||Boolean(prompt.trim())||Boolean(selection)} onClick={()=>void send(true)}>重新生成</button>}
+              <div className="composer-toolbar"><button type="button" disabled={busy||loading} onClick={()=>void addSelection()}>添加选中代码</button>{ideaContext&&<button type="button" disabled={busy||loading} onClick={()=>void attachContext("file")}>添加当前文件</button>}
+                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={busy||loading||requiresReload||!canSend||Boolean(prompt.trim())||Boolean(selection)||contexts.length>0} onClick={()=>void send(true)}>重新生成</button>}
                   {active?<>{(confirmed||unknown)&&<button type="button" disabled={checking} onClick={()=>void checkStatus()}>检查发送状态</button>}{confirmed&&<button className="stop" type="button" disabled={stopping} onClick={()=>void stop()}>停止生成</button>}</>:<button className="primary" type="submit" disabled={!prompt.trim()||busy||loading||requiresReload||!canSend}>发送</button>}
                 </div>
               </div>

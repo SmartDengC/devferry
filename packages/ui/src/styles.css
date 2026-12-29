@@ -308,3 +308,8 @@ select:hover:not(:disabled),input:hover:not(:disabled),textarea:hover:not(:disab
  .session-delete{margin-right:2px;font-size:13px}
  .main-panel{flex:1}.chat-top{padding:10px 12px;gap:6px;flex-wrap:wrap}.chat-title h1{font-size:14px}.model-select{max-width:100%}.message-log{padding:12px 10px}.composer-area{padding:8px 10px}.composer-toolbar button{font-size:11px;padding:5px 8px}.composer textarea{min-height:60px}.settings-panel{padding:14px}.turn-status{font-size:11px}
 }
+
+.context-list{max-height:200px;overflow-y:auto;min-height:0}
+.context-summary{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted)}
+.context-summary button{padding:3px 6px;font-size:11px}
+.context-list .selection-card pre{max-height:80px}

@@ -8,7 +8,7 @@ export interface SessionSnapshot extends SessionSummary { messages: ChatMessage[
 export interface SettingsSavePayload { profile: ProviderProfile; apiKey?: string }
 export interface ChatStartPayload {
   requestId: string; sessionId: string; profileId: string;
-  userMessageId: string; prompt: string; selection?: SelectionContext;
+  userMessageId: string; prompt: string; selection?: SelectionContext; contexts?: SelectionContext[];
 }
 export interface ChatRegeneratePayload { requestId: string; sessionId: string; profileId: string; userMessageId?: string; assistantMessageId?: string|null }
 export type ChatTerminal = Extract<ChatEvent,{type:"done"|"error"|"canceled"}>;

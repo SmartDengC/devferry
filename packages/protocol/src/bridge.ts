@@ -5,7 +5,7 @@ export const MAX_BRIDGE_BYTES = 2 * 1024 * 1024;
 export const HOST_METHODS = [
   "settings.list","settings.save","settings.delete","settings.test",
   "chat.start","chat.cancel","chat.regenerate","chat.status","chat.new","chat.list","chat.load","chat.rename","chat.delete",
-  "context.getSelection","clipboard.copy"
+  "context.getSelection","context.attach","context.detach","context.clear","clipboard.copy"
 ] as const;
 export type HostMethod = typeof HOST_METHODS[number];
 type Base = { version: 1; id: string };

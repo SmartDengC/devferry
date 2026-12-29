@@ -114,9 +114,23 @@ class ChatHostTest {
             assertTrue(requests[0]["messages"].asJsonArray[0].asJsonObject["content"].asString.contains("val x=1"))
             ok("chat.regenerate",json("requestId" to "r2","sessionId" to sid,"profileId" to "p2"));waitFor("r2","done")
             assertEquals(2,f.history.load(sid)["messages"].asJsonArray.size())
+            // Multiple explicit snapshots are attached, but never uploaded before start.
+            inbox.offer(selected);val second=json("path" to "other.kt","text" to "val y=2")
+            inbox.offer(second)
+            val attached=ok("context.attach",json("sessionId" to sid,"source" to "shortcut")).asJsonObject["contexts"].asJsonArray
+            val attachedBoth=ok("context.attach",json("sessionId" to sid,"source" to "shortcut")).asJsonObject["contexts"].asJsonArray
+            assertEquals(2,attachedBoth.size())
+            val multi=json("requestId" to "multi","sessionId" to sid,"profileId" to "p","userMessageId" to "multi-user","prompt" to "two files","contexts" to attachedBoth)
+            val tampered=multi.deepCopy().apply{add("contexts",attached)}
+            assertFalse(req("chat.start",tampered)["ok"].asBoolean)
+            ok("chat.start",multi);waitFor("multi","done")
+            val sent=requests.last()["messages"].asJsonArray.last().asJsonObject["content"].asString
+            assertTrue(sent.contains("val x=1"));assertTrue(sent.contains("val y=2"))
+            assertFalse(req("chat.start",multi.deepCopy().apply{addProperty("requestId","stale");addProperty("userMessageId","stale-user")})["ok"].asBoolean)
+            assertEquals(4,f.history.load(sid)["messages"].asJsonArray.size())
             slow=true;ok("chat.start",json("requestId" to "r3","sessionId" to sid,"profileId" to "p","userMessageId" to "u2","prompt" to "cancel"))
             waitFor("r3","delta");ok("chat.cancel",json("sessionId" to sid,"requestId" to "r3"));waitFor("r3","canceled")
-            assertEquals(3,f.history.load(sid)["messages"].asJsonArray.size())
+            assertEquals(5,f.history.load(sid)["messages"].asJsonArray.size())
             assertFalse(req("shell.exec")["ok"].asBoolean)
             assertFalse(req("settings.list",json("extra" to true))["ok"].asBoolean)
             assertTrue(req("settings.list",JsonObject(),"same")["ok"].asBoolean)

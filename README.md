@@ -40,6 +40,13 @@ Before upgrading from v0.1.0, fully exit the older IDE windows/extension hosts s
 - Open **供应商设置**, choose OpenAI Chat Completions or Anthropic Messages, fill a trusted Base URL (API root), Model ID and your API Key. Choose direct or explicit HTTP proxy. The Key is stored in the IDE's secure credential service; the connection test may make a small billable request.
 - See [P6 reliability verification](docs/verification/06-reliability.md) and [historical P5 release verification, builds, privacy and troubleshooting](docs/verification/05-release.md) for precise support and local-only mock evidence.
 
+## IDEA 聊天上下文
+
+- 打开项目文本文件，点击聊天输入区的 **添加当前文件**；切换到其他文件可以继续添加。选中代码（或整个方法、类），点击 **添加选中代码** 或编辑器右键 **Add Selection to DevFerry Chat**。
+- 预览每一段快照，可单独移除或全部清空。相同快照自动去重；每次最多 8 项、总计 128 KiB（序列化后），超限拒绝，不截断。文件内容以添加时的编辑器文本为准（包括未保存修改），不自动重新读取。
+- 只有点击发送后才传给当前选定的供应商。成功发送的快照与问题一起保存在本地会话历史，后续轮次会随历史发送；不需旧上下文时请开启新会话。明确拒绝发送时保留草稿和已附加内容。
+- 当前仅 IDEA 支持多上下文；VS Code 保留原有单选区交互。不自动扫描或索引整个项目，未引入 Agent 模式。
+
 ## Development (P0)
 
 See [P0 toolchain and smoke-test verification](docs/verification/00-toolchain.md) for setup, commands and observed results.
