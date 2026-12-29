@@ -27,7 +27,7 @@ async function connect(port){
   const c=await connect(port),evaluate=c.eval;
   const has=text=>evaluate("document.body.innerText.includes("+JSON.stringify(text)+")");
   const visible=text=>wait(()=>has(text),text);
-  const click=async label=>{await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==="+JSON.stringify(label)+"&&!b.disabled)"),"button "+label);await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");};
+  const click=async label=>{const match="b=>(b.textContent.trim()==="+JSON.stringify(label)+"||b.getAttribute('aria-label')==="+JSON.stringify(label)+")&&!b.disabled";await wait(()=>evaluate("[...document.querySelectorAll('button')].some("+match+")"),"button "+label);await evaluate("[...document.querySelectorAll('button')].find("+match+").click()");};
   const fill=async(label,value)=>evaluate(`(()=>{const label=${JSON.stringify(label)},value=${JSON.stringify(value)};const el=label==="消息"?document.querySelector("#message-input"): [...document.querySelectorAll("label")].find(l=>l.textContent.trim().startsWith(label))?.querySelector("input,select,textarea");if(!el)throw Error("missing field");const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,"value").set.call(el,value);el.dispatchEvent(new Event(el instanceof HTMLSelectElement?"change":"input",{bubbles:true}));return el.value})()`);
   const model=protocol=>evaluate(`(()=>{const el=document.querySelector('select[aria-label="模型"]');const value=[...el.options].find(o=>o.textContent.includes(${JSON.stringify(protocol)})).value;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));return value})()`);
   const done=()=>wait(()=>evaluate("document.querySelector('.turn-status')?.innerText.includes('生成完成')"),"generation done");
@@ -66,7 +66,16 @@ async function connect(port){
       assert.equal(requests[0].headers.authorization,undefined);
       await click("＋ 新增供应商");await provider("IDEA Anthropic","anthropic-messages");await click("返回聊天");
       await model("IDEA OpenAI");await click("添加选中代码");await visible("example.kt");
-      assert.ok(await has("val example = 42"));await click("移除选中代码");
+      assert.ok(await has("val example = 42"));
+      // P6: actual native host rejects too-large input; draft and attached code remain.
+      const tooLongLength=128*1024+1, beforeRejected=requests.length;
+      // Construct locally in renderer, not as a 130 KiB CDP request/response.
+      assert.equal(await evaluate(String.raw`(()=>{const el=document.querySelector("#message-input");const value=("x".repeat(63)+"\n").repeat(2048)+"x";Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));return el.value.length})()`),tooLongLength);
+      await click("发送");
+      await visible("Host 拒绝了此次请求，未发送；原有内容已保留。");
+      assert.equal(await evaluate("document.querySelector('#message-input').value.length"),tooLongLength);
+      assert.ok(await has("val example = 42"));assert.equal(requests.length,beforeRejected);
+      await click("移除选中代码");
       await fill("消息","first IDEA question");await click("发送");await done();assert.equal(requests[1].body.messages[0].content,"first IDEA question");
       await click("添加选中代码");await visible("example.kt");await model("IDEA Anthropic");
       await fill("消息","selected IDEA question");await click("发送");await done();

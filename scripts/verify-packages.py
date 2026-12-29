@@ -1,12 +1,15 @@
 """Inspect local release artifacts; no execution, downloads, or credentials."""
 import hashlib
 import io
+import json
 import re
 import sys
 import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = json.loads((ROOT / "package.json").read_text())["version"]
 SENTINELS = [b"only-ide-mock-key", b"idea-synthetic-key", b"persistence-fixture", b"workspace-override", b"-----BEGIN PRIVATE KEY-----"]
 def check(z):
     assert not z.testzip(), "ZIP CRC failure"
@@ -26,6 +29,9 @@ def vscode(path):
         names = check(z)
         allowed = {"[Content_Types].xml","extension.vsixmanifest","extension/package.json","extension/readme.md","extension/media/devferry.svg","extension/dist/extension.js","extension/dist/ThirdPartyNotices.txt","extension/dist/ui/index.html"}
         assert allowed.issubset(names), sorted(allowed-set(names))
+        assert json.loads(z.read("extension/package.json"))["version"] == VERSION
+        manifest = ET.fromstring(z.read("extension.vsixmanifest"))
+        assert next(e for e in manifest.iter() if e.tag.split("}")[-1] == "Identity").get("Version") == VERSION
         for name in names:
             assert name in allowed or re.fullmatch(r"extension/dist/ui/assets/[\w.-]+\.(js|css)",name), name
             assert_clean(z.read(name))
@@ -42,6 +48,7 @@ def jetbrains(path, target):
             entries=check(jar)
             required={"META-INF/plugin.xml","META-INF/ThirdPartyNotices.txt","chat-core/stdio.cjs","chat-ui/index.html","chat-runtime/LICENSE","chat-runtime/runtime.properties"}
             assert required.issubset(entries), sorted(required-set(entries))
+            assert ET.fromstring(jar.read("META-INF/plugin.xml")).findtext("version") == VERSION
             props=dict(line.split("=",1) for line in jar.read("chat-runtime/runtime.properties").decode().splitlines() if line)
             binary="node.exe" if target=="win-x64" else "node"
             assert props["target"]==target and props["version"]=="22.23.1" and props["filename"]==binary
@@ -57,5 +64,5 @@ def jetbrains(path, target):
 
 if __name__=="__main__":
     target=sys.argv[1] if len(sys.argv)>1 else "darwin-arm64"
-    vscode(ROOT/"extensions/vscode/devferry-0.1.0.vsix")
-    jetbrains(ROOT/"extensions/jetbrains/build/distributions"/f"devferry-jetbrains-0.1.0-{target}.zip",target)
+    vscode(ROOT/f"extensions/vscode/devferry-{VERSION}.vsix")
+    jetbrains(ROOT/"extensions/jetbrains/build/distributions"/f"devferry-jetbrains-{VERSION}-{target}.zip",target)

@@ -21,10 +21,10 @@ const port=()=>new Promise((resolve,reject)=>{const s=net.createServer();s.once(
   const exe=process.env.DEVFERRY_VSCODE_EXECUTABLE||await downloadAndUnzipVSCode("1.100.3");
   const [cli,...cliArgs]=resolveCliArgsFromVSCodeExecutablePath(exe,{reuseMachineInstall:true});
   const args=["--user-data-dir",data,"--extensions-dir",extensions];
-  const result=cp.spawnSync(cli,[...cliArgs,...args,"--install-extension",path.resolve(__dirname,"../devferry-0.1.0.vsix"),"--force"],{stdio:"inherit"});
+  const result=cp.spawnSync(cli,[...cliArgs,...args,"--install-extension",path.resolve(__dirname,"../devferry-"+require("../package.json").version+".vsix"),"--force"],{stdio:"inherit"});
   assert.equal(result.status,0);
   const server=createServer(async(req,res)=>{
-    for await(const _ of req){}assert.equal(req.headers.authorization,"Bearer persistence-fixture");
+    for await(const _ of req){}assert.equal(req.headers.authorization,undefined,"keyless loopback profile must not send the other HTTPS profile’s key");
     res.writeHead(200,{"content-type":"text/event-stream"});
     res.end('data: {"choices":[{"delta":{"content":"Persisted IDE answer"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
   });

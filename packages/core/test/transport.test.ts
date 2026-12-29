@@ -18,17 +18,18 @@ it.each([[401,"auth"],[429,"rate_limit"],[500,"provider"]])("maps HTTP %s withou
   finally { await m.close(); }
 });
 
-it("allows authenticated HTTP requests when explicitly configured", async () => {
-  let received:unknown;
-  const server=await mockServer((req,res)=>{
-    received=req.headers.authorization;
-    res.writeHead(200,{"content-type":"text/event-stream"});
-    res.end("data: ok\n\n");
-  });
+it("blocks authenticated HTTP before touching the server or explicit proxy", async () => {
+  let called=0;
+  const server=await mockServer((_req,res)=>{called++;res.end();});
+  server.server.on("connect",(_req,socket)=>{called++;socket.destroy();});
   try {
-    const chunks=await collect(streamHttp(server.url,keyed,new AbortController().signal,network));
-    expect(received).toBe("Bearer fake-key");
-    expect(Buffer.concat(chunks).toString("utf8")).toContain("data: ok");
+    for(const headers of [keyed.headers,{"X-API-KEY":"fake-key"}]){
+      for(const options of [network,{...network,proxyMode:"explicit" as const,proxyUrl:server.url.origin}]){
+        await expect(collect(streamHttp(server.url,{...request,headers},new AbortController().signal,options)))
+          .rejects.toMatchObject({category:"auth",message:"API keys require HTTPS"});
+      }
+    }
+    expect(called).toBe(0);
   } finally {await server.close();}
 });
 
@@ -75,9 +76,11 @@ it("uses configured HTTP CONNECT for verified HTTPS authentication", async () =>
   const address=proxy.address();if(!address||typeof address==="string")throw Error("proxy");
   try {
     const options={proxyMode:"explicit" as const,proxyUrl:`http://127.0.0.1:${address.port}`,timeoutMs:2000};
+    await expect(collect(streamHttp(target.url,keyed,new AbortController().signal,options)))
+      .rejects.toMatchObject({category:"network"});
     setDefaultCACertificates([...original,tls.cert]);
     expect(Buffer.concat(await collect(streamHttp(target.url,keyed,new AbortController().signal,options))).toString()).toBe("data: proxy\n\n");
-    expect(connects).toBe(1);
+    expect(connects).toBe(2);
   } finally { setDefaultCACertificates(original);for(const socket of sockets)socket.destroy(); await new Promise<void>(r=>proxy.close(()=>r()));await target.close(); }
 });
 
@@ -96,4 +99,25 @@ it("separates timeout and explicit cancellation and closes response", async () =
     await expect(iterator.next()).rejects.toMatchObject({category:"canceled"});
     await closed;
   } finally {await m.close();}
+});
+
+it("rejects proxy credentials and path components before opening a connection", async () => {
+  let calls=0;
+  const proxy=await mockServer((_req,res)=>{calls++;res.end();});
+  proxy.server.on("connect",(_req,socket)=>{calls++;socket.destroy();});
+  const provider=new URL("https://provider.example/v1/chat/completions");
+  try {
+    for(const proxyUrl of [
+      proxy.url.origin+"/path",proxy.url.origin+"/segment/..",proxy.url.origin+"?",proxy.url.origin+"#",
+      "http://proxy-user:fake-secret@"+proxy.url.host
+    ]){
+      await expect(read(provider,undefined,{...network,proxyMode:"explicit",proxyUrl}))
+        .rejects.toMatchObject({category:"protocol",message:"Use a credential-free HTTP proxy address"});
+    }
+    const requestWithProxyKey={...keyed,headers:{...keyed.headers,"Proxy-Authorization":"Basic fake-secret"}};
+    await expect(collect(streamHttp(provider,requestWithProxyKey,new AbortController().signal,{
+      ...network,proxyMode:"explicit",proxyUrl:proxy.url.origin
+    }))).rejects.toMatchObject({category:"auth",message:"Proxy credentials are unsupported"});
+    expect(calls).toBe(0);
+  } finally {await proxy.close();}
 });

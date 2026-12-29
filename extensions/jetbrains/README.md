@@ -1,4 +1,4 @@
-# DevFerry for JetBrains · v0.1 release candidate
+# DevFerry for JetBrains · v0.1.1 reliability release candidate
 
 **Your IDE. Your models.**
 

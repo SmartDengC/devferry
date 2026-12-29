@@ -4,6 +4,12 @@ import com.google.gson.*
 import java.net.URI
 
 interface SecretAccess {fun get(id:String):String?;fun put(id:String,value:String);fun remove(id:String)}
+internal class InsecureProviderException : IllegalArgumentException()
+private fun requireSecureKey(profile:JsonObject,key:String?) {
+    if(!key.isNullOrEmpty()&&!URI(profile["baseUrl"].asString).scheme.equals("https",ignoreCase=true)) {
+        throw InsecureProviderException()
+    }
+}
 /** Validate public metadata independently of workspace files; Core revalidates before network. */
 internal fun validateProfile(input:JsonElement?):JsonObject {
     val p=fields(input,"id","name","protocol","baseUrl","modelId","maxOutputTokens","timeoutMs","proxyMode","proxyUrl")
@@ -34,13 +40,16 @@ class ProfileStore(private val getMetadata:()->String,private val putMetadata:(S
     @Synchronized fun list():JsonArray=JsonArray().apply{all().forEach{add(public(it))}}
     @Synchronized fun get(profileId:String):Pair<JsonObject,String>{
         val p=all().firstOrNull{it["id"].asString==profileId}?:error("Unknown provider")
-        return p to secrets.get(profileId).orEmpty()
+        val key=secrets.get(profileId).orEmpty()
+        requireSecureKey(p,key)
+        return p to key
     }
     @Synchronized fun save(input:JsonElement?,key:String?):JsonObject {
         val p=validateProfile(input);val pid=p["id"].asString
         require(key==null||(key.isNotBlank()&&key.length<=8192&&key.none{it.code<32||it.code==127}))
         val all=all();val old=all.firstOrNull{it["id"].asString==pid};require(old!=null||all.size<100)
         val previous=old?.let{secrets.get(pid)}
+        requireSecureKey(p,key?:previous)
         if(previous!=null&&key==null)require(listOf("baseUrl","protocol","proxyMode","proxyUrl").all{old[it]==p[it]})
         if(key!=null)secrets.put(pid,key)
         try{write(if(old==null)all+p else all.map{if(it["id"].asString==pid)p else it})}
@@ -51,3 +60,6 @@ class ProfileStore(private val getMetadata:()->String,private val putMetadata:(S
         val all=all();require(all.any{it["id"].asString==pid});secrets.remove(pid);write(all.filter{it["id"].asString!=pid})
     }
 }
+
+internal fun ProfileStore.availableProfiles(): List<JsonObject> =
+    list().map { it.asJsonObject }.filterNot { bool(it["hasKey"]) && it["baseUrl"].asString.startsWith("http:", ignoreCase = true) }

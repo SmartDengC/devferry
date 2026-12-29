@@ -25,9 +25,9 @@ function urlRoot(value: string): URL {
   return url;
 }
 
-function proxyRoot(value: unknown): string {
+export function proxyRoot(value: unknown): string {
   const raw = nonempty(value,"proxy URL",2048);
-  if (/[?#]/.test(raw)) throw new Error("Invalid proxy URL");
+  if (!/^http:\/\/[^/?#\\]+\/?$/i.test(raw)) throw new Error("Invalid proxy URL");
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("Invalid proxy URL"); }
   if (url.protocol !== "http:" || !url.hostname || url.username || url.password || url.pathname !== "/") throw new Error("Use a credential-free HTTP proxy address");

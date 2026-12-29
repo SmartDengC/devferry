@@ -67,6 +67,14 @@ exports.run=async()=>{
     await button("添加选中代码").click();
     await frame.getByText("example.ts",{exact:true}).waitFor();
     assert.ok((await frame.locator(".selection-card pre").innerText()).includes("const demo"));
+    // P6: host rejects a too-large question before committing or invoking a provider.
+    const tooLong="x".repeat(128*1024+1), beforeRejected=requests.length;
+    await frame.getByLabel("消息",{exact:true}).fill(tooLong);
+    await button("发送").click();
+    await frame.getByText("Host 拒绝了此次请求，未发送；原有内容已保留。",{exact:true}).waitFor();
+    assert.equal(await frame.getByLabel("消息",{exact:true}).inputValue(),tooLong);
+    assert.ok((await frame.locator(".selection-card pre").innerText()).includes("const demo"));
+    assert.equal(requests.length,beforeRejected);
     // Remove once and send no selection; then add explicitly for the next request.
     await button("移除选中代码").click();
     await frame.getByLabel("消息",{exact:true}).fill("first IDE question");

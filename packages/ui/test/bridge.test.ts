@@ -28,3 +28,11 @@ it("rejects malformed commands, errors and disposed pending calls without exposi
   const q=bridge.request("settings.list",{});bridge.dispose();
   await expect(q).rejects.toThrow("Bridge closed");
 });
+
+it("distinguishes a definitive host rejection from an unknown transport timeout",async()=>{
+  const h=harness();const bridge=new BridgeClient(h.transport,15);
+  const rejected=bridge.request("chat.start",{});h.receive({version:1,id:h.sent[0].id,ok:false,error:"private fixture"});
+  await expect(rejected).rejects.toMatchObject({kind:"rejected",message:"Host request failed"});
+  await expect(bridge.request("chat.start",{})).rejects.toMatchObject({kind:"unknown"});
+  bridge.dispose();
+});

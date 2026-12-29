@@ -29,14 +29,16 @@ DevFerry is a local-first AI chat assistant for developers. The first release fo
 - [V0.1 技术设计 / Design](docs/superpowers/specs/2026-12-28-ai-ide-assistant-design.md)
 - [V0.1 实施计划 / Implementation plan](docs/superpowers/plans/2026-12-28-ai-ide-assistant-v0.1-plan.md)
 
-**Status:** P0–P5 are implemented as a v0.1 release candidate. The same Chat Core and UI run in both desktop IDEs. JetBrains packages an official, verified, platform-specific Node 22 runtime; neither installed IDE needs a global Node installation. Native mock acceptance targets macOS ARM64 with VS Code 1.100.3 and IntelliJ IDEA 2025.2.5. Other platforms/products and live providers are not yet qualified. Agent mode, MCP, automatic editing and completion are outside v0.1.
+**Status:** v0.1.1 (P6) hardens the P0–P5 release candidate and PR8’s IDEA inline-edit workflow. The same Chat Core and UI run in both desktop IDEs. JetBrains packages an official, verified, platform-specific Node 22 runtime; neither installed IDE needs a global Node installation. Native mock acceptance targets macOS ARM64 with VS Code 1.100.3 and IntelliJ IDEA 2025.2.5. Other platforms/products and live providers are not yet qualified. Agent mode, MCP, automatic editing and completion are outside v0.1.
 
 ## Install and configure
 
-- VS Code: install `devferry-0.1.0.vsix` with **Extensions → Install from VSIX…**, then open DevFerry.
-- JetBrains: choose the ZIP matching your OS/JBR architecture, install via **Settings → Plugins → Install Plugin from Disk**, restart and open DevFerry. macOS Apple Silicon uses `devferry-jetbrains-0.1.0-darwin-arm64.zip`.
+Before upgrading from v0.1.0, fully exit the older IDE windows/extension hosts sharing a history directory. They do not implement the v0.1.1 locks; simultaneous old/new writers are not supported. Existing local history and provider configuration remain in their original locations.
+
+- VS Code: install `devferry-0.1.1.vsix` with **Extensions → Install from VSIX…**, then open DevFerry.
+- JetBrains: choose the ZIP matching your OS/JBR architecture, install via **Settings → Plugins → Install Plugin from Disk**, restart and open DevFerry. macOS Apple Silicon uses `devferry-jetbrains-0.1.1-darwin-arm64.zip`.
 - Open **供应商设置**, choose OpenAI Chat Completions or Anthropic Messages, fill a trusted Base URL (API root), Model ID and your API Key. Choose direct or explicit HTTP proxy. The Key is stored in the IDE's secure credential service; the connection test may make a small billable request.
-- See [P5 release verification, builds, privacy and troubleshooting](docs/verification/05-release.md) for precise support and local-only mock evidence.
+- See [P6 reliability verification](docs/verification/06-reliability.md) and [historical P5 release verification, builds, privacy and troubleshooting](docs/verification/05-release.md) for precise support and local-only mock evidence.
 
 ## Development (P0)
 
@@ -52,7 +54,7 @@ Run `pnpm -r build` then `pnpm --filter @assistant/ui dev` and open the localhos
 
 ## Development (P3)
 
-Run `pnpm -r build` and `pnpm --filter devferry package` to produce `extensions/vscode/devferry-0.1.0.vsix`; install via **Extensions → Install from VSIX…** in desktop VS Code. See [P3 VS Code verification](docs/verification/03-vscode.md) for the install, configuration and repeatable IDE acceptance tests.
+Run `pnpm -r build` and `pnpm --filter devferry package` to produce `extensions/vscode/devferry-0.1.1.vsix`; install via **Extensions → Install from VSIX…** in desktop VS Code. See [P3 VS Code verification](docs/verification/03-vscode.md) for the install, configuration and repeatable IDE acceptance tests.
 
 ## Development (P4)
 
@@ -64,10 +66,8 @@ Use Node 22.23.1, pnpm 9.3.0 and JDK 21:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm --filter @assistant/protocol build
-pnpm --filter @assistant/core build
-pnpm -r typecheck
-pnpm -r test
+pnpm typecheck
+pnpm test
 pnpm test:release
 pnpm package:vscode
 pnpm package:jetbrains darwin-arm64 --verify
@@ -75,3 +75,7 @@ python3 scripts/verify-packages.py darwin-arm64
 ```
 
 The native target is selected automatically when omitted. For an existing local SDK, set `DEVFERRY_LOCAL_IDE` to its path. Do not install global Node to use the built JetBrains ZIP. See the detailed P5 document for exact targets, build commands, compatibility and unresolved publication items.
+
+## Development (P6)
+
+See [P6 implementation plan](docs/superpowers/plans/2026-12-29-devferry-p6-reliability.md) and [v0.1.1 reliability / verification](docs/verification/06-reliability.md).

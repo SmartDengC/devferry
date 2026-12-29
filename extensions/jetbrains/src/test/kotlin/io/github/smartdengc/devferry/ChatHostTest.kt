@@ -38,7 +38,7 @@ class ChatHostTest {
         f.profiles.delete("p")
         assertTrue(f.keys.isEmpty());assertEquals(0,f.profiles.list().size())
     }
-    @Test fun allowsHttpProfilesWithOrWithoutApiKey() {
+    @Test fun allowsKeylessHttpAndBlocksExistingOrNewAuthenticatedHttpProfiles() {
         val f=Fixture()
         val url="http://gateway.example:15000/api/v1"
         val saved=f.profiles.save(profile("$url/"),null)
@@ -46,9 +46,11 @@ class ChatHostTest {
         assertFalse(saved["hasKey"].asBoolean)
         assertEquals(saved,f.profiles.list()[0])
         assertEquals("",f.profiles.get("p").second)
-        val withKey=f.profiles.save(profile("http://127.0.0.1:1"),"fixture-key")
-        assertTrue(withKey["hasKey"].asBoolean)
-        assertEquals("fixture-key",f.profiles.get("p").second)
+        assertTrue(runCatching{f.profiles.save(profile("http://127.0.0.1:1"),"fixture-key")}.exceptionOrNull() is InsecureProviderException)
+        assertTrue(f.keys.isEmpty())
+        f.keys["p"]="older-secure-key"
+        assertTrue(runCatching{f.profiles.get("p")}.exceptionOrNull() is InsecureProviderException)
+        assertEquals("older-secure-key",f.keys["p"])
     }
     @Test fun providerMetadataWriteThroughSurvivesNewServiceInstance(){
         val root=Files.createTempDirectory("devferry-provider")
@@ -122,6 +124,38 @@ class ChatHostTest {
             assertTrue(core.isAlive())
         }finally{bridge.close();server.stop(0)}
         repeat(100){if(!core.isAlive())return;Thread.sleep(20)};fail("Node child leaked")
+    }
+    @Test fun committedUserTurnSurvivesCoreStartupFailureAndStatusReconciles(){
+        val f=Fixture();val core=CoreProcess({Path.of("/missing/node")},{Path.of("/missing/core.js")})
+        f.profiles.save(profile("http://127.0.0.1:1/v1"),null)
+        val session=f.history.create();val sid=session["id"].asString
+        val events=CopyOnWriteArrayList<JsonObject>()
+        val bridge=HostBridge(f.profiles,f.history,core,{null},{},{events.add(it)})
+        val n=AtomicInteger()
+        fun req(method:String,p:JsonObject)=bridge.handle(json("version" to 1,"id" to "test-${n.incrementAndGet()}","method" to method,"payload" to p).toString()).get(10,TimeUnit.SECONDS)
+        fun status(rid:String,sessionId:String=sid)=req("chat.status",json("requestId" to rid,"sessionId" to sessionId))["result"].asJsonObject
+        try{
+            val bad=json("requestId" to "bad","sessionId" to sid,"profileId" to "unknown","userMessageId" to "u","prompt" to "fixture")
+            assertFalse(req("chat.start",bad)["ok"].asBoolean)
+            assertEquals("rejected",status("bad")["status"].asString)
+            assertEquals(0,f.history.load(sid)["messages"].asJsonArray.size())
+            val start=bad.deepCopy().apply{addProperty("profileId","p");addProperty("requestId","accepted")}
+            assertTrue(req("chat.start",start)["ok"].asBoolean)
+            val outcome=status("accepted")
+            assertEquals("accepted",outcome["status"].asString)
+            assertEquals("error",outcome["terminal"].asJsonObject["type"].asString)
+            assertEquals(1,events.size)
+            assertEquals("error",events[0]["type"].asString)
+            val committed=f.history.load(sid)["messages"].asJsonArray
+            assertEquals("u",committed[0].asJsonObject["id"].asString)
+            f.history.commitMessages(sid,committed,committed.deepCopy().apply{add(json("id" to "a","role" to "assistant","content" to "prior"))})
+            assertFalse(req("chat.regenerate",json("sessionId" to sid,"requestId" to "stale","profileId" to "p","userMessageId" to "stale-user"))["ok"].asBoolean)
+            assertEquals("prior",f.history.load(sid)["messages"].asJsonArray[1].asJsonObject["content"].asString)
+            val staleAnswer=req("chat.regenerate",json("sessionId" to sid,"requestId" to "stale-answer","profileId" to "p","userMessageId" to "u","assistantMessageId" to "older-assistant"))
+            assertEquals("HISTORY_CONFLICT",staleAnswer["error"].asString)
+            assertEquals("a",f.history.load(sid)["messages"].asJsonArray[1].asJsonObject["id"].asString)
+            assertEquals("unknown",status("accepted","other")["status"].asString)
+        }finally{bridge.close()}
     }
     @Test fun invalidRuntimeDoesNotSpawn() {
         val c=CoreProcess({Path.of("/missing/node")},{Path.of("/missing/core.js")})

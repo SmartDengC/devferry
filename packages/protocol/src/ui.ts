@@ -1,4 +1,4 @@
-import type { ChatMessage, SelectionContext } from "./chat";
+import type { ChatEvent, ChatMessage, SelectionContext } from "./chat";
 import type { ProviderProfile } from "./provider";
 
 /** Public host → UI view; a Key is never returned. */
@@ -10,4 +10,7 @@ export interface ChatStartPayload {
   requestId: string; sessionId: string; profileId: string;
   userMessageId: string; prompt: string; selection?: SelectionContext;
 }
-export interface ChatRegeneratePayload { requestId: string; sessionId: string; profileId: string }
+export interface ChatRegeneratePayload { requestId: string; sessionId: string; profileId: string; userMessageId?: string; assistantMessageId?: string|null }
+export type ChatTerminal = Extract<ChatEvent,{type:"done"|"error"|"canceled"}>;
+/** Outcome of a specific host start attempt; absence of evidence is not a rejection. */
+export type ChatStatusResult = {status:"unknown"|"rejected"} | {status:"accepted";terminal?:ChatTerminal};
