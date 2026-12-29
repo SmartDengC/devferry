@@ -1,6 +1,6 @@
 # P5 · v0.1 release candidate verification
 
-> This is a locally verified release candidate, not a Marketplace publication. Live providers were deliberately not called. All model traffic below uses synthetic loopback SSE servers, synthetic editor code and synthetic API keys.
+> Historical v0.1.0 evidence. For current builds and behavior, use [P6 / v0.1.1 verification](06-reliability.md). This was a locally verified release candidate, not a Marketplace publication. Live providers were deliberately not called. All model traffic below uses synthetic loopback SSE servers, synthetic editor code and synthetic API keys.
 
 ## 1. Installation and provider setup
 

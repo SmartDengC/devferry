@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.5.0"
 }
 group = "io.github.smartdengc.devferry"
-version = "0.1.0"
+version = "0.1.1"
 repositories {
     mavenCentral()
     intellijPlatform { defaultRepositories() }

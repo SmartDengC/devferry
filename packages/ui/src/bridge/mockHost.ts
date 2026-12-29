@@ -1,5 +1,5 @@
 import {
-  type ChatEvent,type ErrorCategory,type ChatStartPayload,type ChatRegeneratePayload,type HostMethod,
+  type ChatEvent,type ChatTerminal,type ChatStatusResult,type ErrorCategory,type ChatStartPayload,type ChatRegeneratePayload,type HostMethod,
   type ProviderProfile,type PublicProviderProfile,type RequestEnvelope,
   type ResponseEnvelope,type SelectionContext,type SessionSnapshot,type SettingsSavePayload
 } from "@assistant/protocol";
@@ -33,11 +33,16 @@ export function createMockHost(options:MockOptions={}) {
   const profiles=profilesDefault.map(p=>({...p}));
   const sessions=new Map<string,SessionSnapshot>();
   const active=new Map<string,Active>();
+  const outcomes=new Map<string,{sessionId:string;result:ChatStatusResult}>();
   const listeners=new Set<(value:unknown)=>void>();
   const delay=options.delayMs??110;
   let closed=false;
   const emit=(value:unknown)=>{if(!closed)for(const listener of [...listeners])listener(value);};
-  const event=(value:ChatEvent)=>emit({version:1,id:newId(),method:"chat.event",payload:value});
+  const event=(value:ChatEvent)=>{
+    const outcome=outcomes.get(value.requestId);
+    if(outcome?.result.status==="accepted"&&["done","error","canceled"].includes(value.type))outcome.result={status:"accepted",terminal:value as ChatTerminal};
+    emit({version:1,id:newId(),method:"chat.event",payload:value});
+  };
   function newSession() {
     const session:SessionSnapshot={id:newId(),title:"新会话",messages:[]};
     sessions.set(session.id,session);
@@ -92,9 +97,9 @@ export function createMockHost(options:MockOptions={}) {
     if(active.has(s.id))throw new Error("Cannot start");
     const requestId=text(p.requestId);
     if([...active.values()].some(x=>x.requestId===requestId))throw Error("Duplicate request");
+    if(outcomes.get(requestId)?.result.status==="accepted")throw new Error("Duplicate request");
     if(regenerate) {
-      if(s.messages.at(-1)?.role==="assistant")s.messages.pop();
-      if(s.messages.at(-1)?.role!=="user")throw Error("No message to regenerate");
+      removePreviousAnswer(s,p as ChatRegeneratePayload);
     }else{
       appendPrompt(s,p as ChatStartPayload);
     }
@@ -104,7 +109,15 @@ export function createMockHost(options:MockOptions={}) {
       "示例代码：\n\n```typescript\n","const answer = 42;\n","```\n\n",
       "你可以切换模型、停止生成，或者开启新的会话。"
     ]};
+    outcomes.set(requestId,{sessionId:s.id,result:{status:"accepted"}});
     active.set(s.id,run);schedule(run);return {accepted:true};
+  }
+  function removePreviousAnswer(session:SessionSnapshot,payload:ChatRegeneratePayload) {
+    const last=session.messages.at(-1),user=last?.role==="assistant"?session.messages.at(-2):last;
+    if(user?.role!=="user"||(payload.userMessageId!==undefined&&payload.userMessageId!==user.id))throw new Error("No matching message to regenerate");
+    const expected=payload.assistantMessageId;
+    if(expected!==undefined&&expected!==(last?.role==="assistant"?last.id:null))throw new Error("Assistant changed");
+    if(last?.role==="assistant")session.messages.pop();
   }
   function appendPrompt(session:SessionSnapshot,start:ChatStartPayload) {
     const prompt=text(start.prompt);
@@ -150,6 +163,10 @@ export function createMockHost(options:MockOptions={}) {
         case "chat.delete":{const s=current(object(payload).sessionId);if(active.has(s.id))throw Error("Active session");sessions.delete(s.id);result={ok:true};break;}
         case "chat.start":result=begin(payload,false);break;
         case "chat.regenerate":result=begin(payload,true);break;
+        case "chat.status":{
+          const p=object(payload),outcome=outcomes.get(text(p.requestId));
+          result=outcome?.sessionId===text(p.sessionId)?outcome.result:{status:"unknown"};break;
+        }
         case "chat.cancel":{
           const p=object(payload),run=active.get(text(p.sessionId));
           if(run&&run.requestId===p.requestId){clearTimeout(run.timer);active.delete(run.sessionId);event({type:"canceled",requestId:run.requestId,sessionId:run.sessionId});}
@@ -166,6 +183,10 @@ export function createMockHost(options:MockOptions={}) {
       }
       const reply:ResponseEnvelope={version:1,id:message.id,ok:true,result};emit(reply);
     }catch{
+      if(message.method==="chat.start"||message.method==="chat.regenerate"){
+        const p=object(payload);
+        if(typeof p.requestId==="string"&&typeof p.sessionId==="string"&&!outcomes.has(p.requestId))outcomes.set(p.requestId,{sessionId:p.sessionId,result:{status:"rejected"}});
+      }
       const reply:ResponseEnvelope={version:1,id:message.id,ok:false,error:"Mock host rejected request"};emit(reply);
     }
   }
@@ -176,6 +197,13 @@ export function createMockHost(options:MockOptions={}) {
   return {
     transport,
     snapshot:()=>({profiles:profiles.map(p=>({...p})),sessions:[...sessions.values()].map(cloneSession)}),
-    dispose(){closed=true;listeners.clear();for(const a of active.values())clearTimeout(a.timer);active.clear();sessions.clear();profiles.length=0;}
+    dispose(){
+      closed=true;
+      listeners.clear();
+      for(const run of active.values()){
+        clearTimeout(run.timer);
+      }
+      active.clear();outcomes.clear();sessions.clear();profiles.length=0;
+    }
   };
 }

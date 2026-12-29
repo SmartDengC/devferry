@@ -1,8 +1,10 @@
 import {createHash,randomUUID} from "node:crypto";
-import {mkdir,readFile,rename,rm,writeFile} from "node:fs/promises";
+import {mkdir,open,rename,rm} from "node:fs/promises";
 import {join,dirname} from "node:path";
 import {validateProfile} from "@assistant/core";
-import type {ProviderProfile,PublicProviderProfile,SessionSnapshot,SessionSummary} from "@assistant/protocol";
+import type {ChatMessage,ProviderProfile,PublicProviderProfile,SessionSnapshot,SessionSummary} from "@assistant/protocol";
+import {acquireHistoryLock} from "./historyLock";
+export {HistoryBusyError} from "./historyLock";
 
 export interface MetadataStore {get(key:string):unknown;update(key:string,value:unknown):PromiseLike<void>}
 export interface Secrets {get(key:string):PromiseLike<string|undefined>;store(key:string,value:string):PromiseLike<void>;delete(key:string):PromiseLike<void>}
@@ -58,6 +60,8 @@ export function projectKey(uris:readonly string[]):string {
   return createHash("sha256").update(JSON.stringify([...new Set(uris)].sort())).digest("hex");
 }
 export class HistoryDamagedError extends Error {}
+export class HistoryConflictError extends Error {constructor(){super("History conflict; reload session");}}
+export class SessionLimitError extends Error {constructor(){super("Session limit reached");}}
 const MAX_FILE=32*1024*1024;
 export const MAX_SESSION=768*1024;
 function checkSession(value:unknown):SessionSnapshot {
@@ -67,7 +71,7 @@ function checkSession(value:unknown):SessionSnapshot {
     s.messages.some(m=>!m||!validId(m.id)||(m.role!=="user"&&m.role!=="assistant")||typeof m.content!=="string")||
     new Set(s.messages.map(m=>m.id)).size!==s.messages.length)throw Error("Invalid history");
   const safe={id:s.id,title:s.title,messages:s.messages.map(({id,role,content})=>({id,role,content}))};
-  if(Buffer.byteLength(JSON.stringify(safe))>MAX_SESSION)throw Error("Session too large");
+  if(Buffer.byteLength(JSON.stringify(safe))>MAX_SESSION)throw new SessionLimitError();
   return safe;
 }
 export class HistoryStore {
@@ -77,37 +81,86 @@ export class HistoryStore {
     this.file=join(root,"history-v1",projectId+".json");
   }
   private async read():Promise<SessionSnapshot[]>{
-    let raw:string;
-    try{raw=await readFile(this.file,"utf8");}catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return [];throw Error("Cannot read history");}
+    let handle:Awaited<ReturnType<typeof open>>;
+    try{handle=await open(this.file,"r");}catch(e){
+      if((e as NodeJS.ErrnoException).code==="ENOENT"){
+        return [];
+      }
+      throw new Error("Cannot read history");
+    }
     try{
-      if(Buffer.byteLength(raw)>MAX_FILE)throw Error();
-      const sessions=JSON.parse(raw);if(!Array.isArray(sessions)||new Set(sessions.map(s=>s?.id)).size!==sessions.length)throw Error();
+      const {size}=await handle.stat();
+      if(size>MAX_FILE||size<2)throw new Error("Invalid history file size");
+      // Stat and read the same open inode. Concurrent atomic replacement is safe;
+      // even a malformed externally grown file cannot force an unbounded allocation.
+      const raw=Buffer.allocUnsafe(size+1);let offset=0;
+      while(offset<raw.length){
+        const {bytesRead}=await handle.read(raw,offset,raw.length-offset,null);
+        if(!bytesRead){
+          break;
+        }
+        offset+=bytesRead;
+      }
+      if(offset!==size)throw new Error("History file size changed during read");
+      const sessions=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw.subarray(0,offset)));
+      if(!Array.isArray(sessions)||new Set(sessions.map(s=>s?.id)).size!==sessions.length)throw new Error("Invalid history session list");
       return sessions.map(checkSession);
     }catch{throw new HistoryDamagedError("Local history is damaged; original file preserved");}
+    finally{await handle.close();}
   }
   private async write(sessions:SessionSnapshot[]){
     const body=JSON.stringify(sessions.map(checkSession));if(Buffer.byteLength(body)>MAX_FILE)throw Error("History too large");
     await mkdir(dirname(this.file),{recursive:true,mode:0o700});
     const temp=this.file+"."+randomUUID()+".tmp";
-    try{await writeFile(temp,body,{mode:0o600,flag:"wx"});await rename(temp,this.file);}finally{await rm(temp,{force:true});}
+    try{
+      const handle=await open(temp,"wx",0o600);
+      try{await handle.writeFile(body);await handle.sync();}finally{await handle.close();}
+      await rename(temp,this.file);
+    }finally{await rm(temp,{force:true}).catch(()=>undefined);}
+  }
+  private async mutate<T>(operation:(all:SessionSnapshot[])=>Promise<T>):Promise<T>{
+    const release=await acquireHistoryLock(this.file+".lock");
+    try{return await operation(await this.read());}finally{await release();}
+  }
+  /** A generation lease prevents a second host from starting/regenerating this session
+   * while its first answer is still in flight; independent sessions can run concurrently. */
+  async reserveGeneration(sessionId:string){
+    return acquireHistoryLock(this.file+"."+id(sessionId)+".generation.lock",200);
   }
   async list():Promise<SessionSummary[]>{return (await this.read()).map(({id,title})=>({id,title}));}
   async load(sessionId:string){const s=(await this.read()).find(s=>s.id===id(sessionId));if(!s)throw Error("Unknown session");return s;}
-  async save(session:SessionSnapshot){
-    const all=await this.read();const s=checkSession(session);await this.write([s,...all.filter(x=>x.id!==s.id)]);return s;
+  async create(){
+    return this.mutate(async all=>{
+      const s=checkSession({id:randomUUID(),title:"新会话",messages:[]});
+      await this.write([s,...all]);return s;
+    });
   }
-  async create(){return this.save({id:randomUUID(),title:"新会话",messages:[]});}
+  /** Compare only the messages: titles can be edited independently in other windows.
+   * Missing or changed sessions are never silently overwritten or resurrected. */
+  async commitMessages(sessionId:string,expectedMessages:ChatMessage[],nextMessages:ChatMessage[],autoTitle?:string){
+    return this.mutate(async all=>{
+      const current=all.find(s=>s.id===id(sessionId));
+      if(!current||JSON.stringify(current.messages)!==JSON.stringify(expectedMessages))throw new HistoryConflictError();
+      const title=!current.messages.length&&current.title==="新会话"&&autoTitle?autoTitle:current.title;
+      const next=checkSession({...current,title,messages:nextMessages});
+      await this.write([next,...all.filter(s=>s.id!==sessionId)]);return next;
+    });
+  }
   async rename(sessionId:string,title:string):Promise<SessionSummary>{
-    const all=await this.read();
-    const index=all.findIndex(s=>s.id===id(sessionId));
-    if(index<0||!title.trim())throw new Error("Invalid session rename");
-    const summary={id:sessionId,title:title.trim()};
-    all[index]={...all[index],...summary};
-    await this.write(all);
-    return summary;
+    return this.mutate(async all=>{
+      const index=all.findIndex(s=>s.id===id(sessionId));
+      if(index<0)throw new HistoryConflictError();
+      if(!title.trim())throw new Error("Invalid session rename");
+      const summary={id:sessionId,title:title.trim()};
+      all[index]={...all[index],...summary};
+      await this.write(all);
+      return summary;
+    });
   }
   async delete(sessionId:string){
-    const all=await this.read();if(!all.some(s=>s.id===id(sessionId)))throw Error("Unknown session");
-    await this.write(all.filter(s=>s.id!==sessionId));
+    return this.mutate(async all=>{
+      if(!all.some(s=>s.id===id(sessionId)))throw new HistoryConflictError();
+      await this.write(all.filter(s=>s.id!==sessionId));
+    });
   }
 }

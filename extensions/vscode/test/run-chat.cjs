@@ -12,7 +12,7 @@ const freePort=()=>new Promise((resolve,reject)=>{const server=net.createServer(
   fs.mkdirSync(projectA);fs.writeFileSync(path.join(projectA,"example.ts"),"const demo = 42;\n");
   const exe=process.env.DEVFERRY_VSCODE_EXECUTABLE||await downloadAndUnzipVSCode("1.100.3");
   const [cli,...args]=resolveCliArgsFromVSCodeExecutablePath(exe,{reuseMachineInstall:true});
-  const install=cp.spawnSync(cli,[...args,"--user-data-dir",userData,"--extensions-dir",extensionDir,"--install-extension",path.resolve(__dirname,"../devferry-0.1.0.vsix"),"--force"],{stdio:"inherit"});
+  const install=cp.spawnSync(cli,[...args,"--user-data-dir",userData,"--extensions-dir",extensionDir,"--install-extension",path.resolve(__dirname,"../devferry-"+require("../package.json").version+".vsix"),"--force"],{stdio:"inherit"});
   if(install.status!==0)throw Error("VSIX install failed");
   {
     const port=await freePort();

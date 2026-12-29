@@ -3,7 +3,7 @@
   "displayName": "DevFerry",
   "description": "Local-first AI chat with your own OpenAI or Anthropic-compatible models.",
   "publisher": "SmartDengC",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -51,7 +51,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:ide": "node test/run.cjs",
     "test": "vitest run",
-    "package": "vsce package --no-dependencies --out devferry-0.1.0.vsix",
+    "package": "vsce package --no-dependencies",
     "test:chat:ide": "node test/run-chat.cjs",
     "test:persistence:ide": "node test/run-persistence.cjs"
   },
