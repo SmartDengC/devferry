@@ -18,18 +18,17 @@ it.each([[401,"auth"],[429,"rate_limit"],[500,"provider"]])("maps HTTP %s withou
   finally { await m.close(); }
 });
 
-it("blocks authenticated HTTP before touching the server or explicit proxy", async () => {
-  let called=0;
-  const server=await mockServer((_req,res)=>{called++;res.end();});
-  server.server.on("connect",(_req,socket)=>{called++;socket.destroy();});
+it("allows authenticated HTTP requests when explicitly configured", async () => {
+  let received:unknown;
+  const server=await mockServer((req,res)=>{
+    received=req.headers.authorization;
+    res.writeHead(200,{"content-type":"text/event-stream"});
+    res.end("data: ok\n\n");
+  });
   try {
-    for(const headers of [keyed.headers,{"X-API-KEY":"fake-key"}]){
-      for(const options of [network,{...network,proxyMode:"explicit" as const,proxyUrl:server.url.origin}]){
-        await expect(collect(streamHttp(server.url,{...request,headers},new AbortController().signal,options)))
-          .rejects.toMatchObject({category:"auth",message:"API keys require HTTPS"});
-      }
-    }
-    expect(called).toBe(0);
+    const chunks=await collect(streamHttp(server.url,keyed,new AbortController().signal,network));
+    expect(received).toBe("Bearer fake-key");
+    expect(Buffer.concat(chunks).toString("utf8")).toContain("data: ok");
   } finally {await server.close();}
 });
 

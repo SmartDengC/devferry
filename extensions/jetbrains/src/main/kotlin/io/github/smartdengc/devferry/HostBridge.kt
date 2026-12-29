@@ -28,11 +28,7 @@ class HostBridge(
                 val result=dispatch(text(m["method"]),m["payload"]?:JsonObject())
                 json("version" to 1,"id" to replyId,"ok" to true,"result" to result)
             }catch(e:Exception){
-                val code=when(e){
-                    is DamagedHistory->"HISTORY_DAMAGED"
-                    is InsecureProviderException->"KEY_REQUIRES_HTTPS"
-                    else->"Host rejected request"
-                }
+                val code=if(e is DamagedHistory)"HISTORY_DAMAGED" else "Host rejected request"
                 json("version" to 1,"id" to replyId,"ok" to false,"error" to code)
             }
         },executor)

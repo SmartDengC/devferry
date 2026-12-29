@@ -131,9 +131,6 @@ export function createMockHost(options:MockOptions={}) {
         case "settings.list":result=profiles.map(p=>({...p}));break;
         case "settings.save":{
           const saved=safeProfile(payload);const index=profiles.findIndex(x=>x.id===saved.id);
-          if(saved.hasKey&&/^http:/i.test(saved.baseUrl)){
-            emit({version:1,id:message.id,ok:false,error:"KEY_REQUIRES_HTTPS"});return;
-          }
           if(index<0)profiles.push(saved);else profiles[index]=saved;
           result={...saved};break;
         }

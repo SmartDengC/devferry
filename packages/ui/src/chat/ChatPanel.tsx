@@ -36,8 +36,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const renameCanceled=useRef(false);
   const startLock=useRef(false);
   const selected=profiles.find(p=>p.id===selectedId);
-  const blocked=selected?.hasKey&&/^http:/i.test(selected.baseUrl);
-  const canSend=Boolean(selected&&!blocked);
+  const canSend=Boolean(selected);
   const active=state.turn?.phase==="streaming";
 
   useEffect(()=>{
@@ -348,7 +347,6 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
               </div>
             </form>
             {!selected&&!loading&&<div className="notice">请先配置供应商。</div>}
-            {blocked&&<div className="notice">配置了 API Key 的供应商必须使用 HTTPS。</div>}
             {notice&&<div className="notice" role="alert">{notice}</div>}
             <div className="composer-footnote" id="message-shortcuts">Enter 发送 · Shift+Enter 换行</div>
             {mock&&<div className="composer-footnote">Mock 模式：输入仅存内存，密钥不持久化、不发送到网络。</div>}

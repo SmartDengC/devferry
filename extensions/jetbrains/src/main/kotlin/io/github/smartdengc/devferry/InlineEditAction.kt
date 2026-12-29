@@ -90,6 +90,10 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     private val startOffset = if (hasSelection) editor.selectionModel.selectionStart else editor.caretModel.offset
     private val endOffset = if (hasSelection) editor.selectionModel.selectionEnd else startOffset
     private val selectedText = document.getText(TextRange(startOffset, endOffset))
+    private val caretLine = document.getLineNumber(startOffset)
+    private val caretColumn = startOffset - document.getLineStartOffset(caretLine)
+    private val caretSymbol: String = extractSymbolAtOffset(document.charsSequence, startOffset)
+    private val caretContext: String = if (hasSelection) "" else buildCaretContext(document.charsSequence, document, caretLine)
     private val marker = document.createRangeMarker(startOffset, endOffset).apply {
         isGreedyToLeft = false
         isGreedyToRight = false
@@ -110,13 +114,12 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     private val errorColor = JBColor(Color(0xDB, 0x3B, 0x4B), Color(0xF7, 0x54, 0x64))
     private val outputBg = JBColor(Color(0xF7, 0xF8, 0xFA), Color(0x1E, 0x1F, 0x22))
 
-    private val root = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
+    private val root = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
         background = cardBg
         border = JBUI.Borders.compound(
             JBUI.Borders.customLine(borderColor, 1),
-            JBUI.Borders.empty(10, 10, 8, 10)
+            JBUI.Borders.empty(10, 12, 10, 12)
         )
-        preferredSize = Dimension(JBUI.scale(520), JBUI.scale(76))
     }
 
     private val inputField = JBTextField().apply {
@@ -138,7 +141,13 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         font = font.deriveFont(font.size2D - 1f)
         maximumSize = Dimension(JBUI.scale(220), JBUI.scale(24))
     }
-    private val contextLabel = JBLabel(if (hasSelection) "编辑当前选区" else "在光标处提问").apply {
+    private val contextLabel = JBLabel(
+        when {
+            hasSelection -> "编辑当前选区"
+            caretSymbol.isNotEmpty() -> "光标行 ${caretLine + 1} · $caretSymbol"
+            else -> "光标行 ${caretLine + 1}"
+        }
+    ).apply {
         foreground = mutedColor
         font = font.deriveFont(font.size2D - 1f)
     }
@@ -150,17 +159,15 @@ private class InlineEditPopup(private val project: Project, private val editor: 
         foreground = mutedColor
         font = font.deriveFont(font.size2D - 1f)
     }
-    private val outputArea = JBTextArea().apply {
+    private val outputArea = JEditorPane("text/html", "").apply {
         isEditable = false
-        lineWrap = true
-        wrapStyleWord = true
+        putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true)
         background = outputBg
-        font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.scale(12))
-        border = JBUI.Borders.empty(6, 8)
+        border = JBUI.Borders.empty(8, 10)
     }
     private val outputScroll = JBScrollPane(outputArea).apply {
         border = JBUI.Borders.customLine(borderColor, 1)
-        preferredSize = Dimension(JBUI.scale(500), JBUI.scale(160))
+        preferredSize = Dimension(JBUI.scale(540), JBUI.scale(240))
     }
     private val applyButton = JButton(if (hasSelection) "替换选区" else "插入代码").apply { isEnabled = false }
     private val copyButton = JButton("复制").apply { isEnabled = false }
@@ -252,8 +259,13 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             .createPopup()
 
         val point = editor.visualPositionToXY(editor.offsetToVisualPosition(startOffset))
-        val y = maxOf(0, point.y - JBUI.scale(92))
-        val x = maxOf(0, minOf(point.x, editor.contentComponent.width - JBUI.scale(540)))
+        root.doLayout()
+        val naturalHeight = root.preferredSize.height
+        val popupWidth = JBUI.scale(560)
+        root.preferredSize = Dimension(popupWidth, naturalHeight)
+        val aboveY = point.y - naturalHeight - JBUI.scale(8)
+        val y = if (aboveY >= 0) aboveY else point.y + editor.lineHeight + JBUI.scale(4)
+        val x = maxOf(0, minOf(point.x, editor.contentComponent.width - popupWidth - JBUI.scale(12)))
         popup.show(RelativePoint(editor.contentComponent, Point(x, y)))
         loadModels()
     }
@@ -263,7 +275,6 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             val options = runCatching {
                 service<DevFerrySettings>().store.list()
                     .map { it.asJsonObject }
-                    .filterNot { bool(it["hasKey"]) && it["baseUrl"].asString.startsWith("http:", ignoreCase = true) }
                     .map { ModelOption(it["id"].asString, "${it["name"].asString} · ${it["modelId"].asString}") }
             }.getOrDefault(emptyList())
 
@@ -299,12 +310,13 @@ private class InlineEditPopup(private val project: Project, private val editor: 
 
         if (!resultPanel.isVisible) {
             resultPanel.isVisible = true
-            root.preferredSize = Dimension(JBUI.scale(520), JBUI.scale(286))
+            val collapsedHeight = root.preferredSize.height
+            root.preferredSize = Dimension(JBUI.scale(560), maxOf(JBUI.scale(380), collapsedHeight + JBUI.scale(290)))
             root.revalidate()
             popup.pack(true, true)
         }
         responseBuffer.setLength(0)
-        outputArea.text = ""
+        outputArea.text = renderInlineMarkdownHtml("", !JBColor.isBright())
         replacement = null
         applyButton.isEnabled = false
         copyButton.isEnabled = false
@@ -323,9 +335,17 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             append(selectedText)
             if (!selectedText.endsWith("\n")) append('\n')
             append("```\n\n")
+        } else {
+            append("Cursor position: line ").append(caretLine + 1).append(", column ").append(caretColumn + 1)
+            if (caretSymbol.isNotEmpty()) append(" (symbol at cursor: `").append(caretSymbol).append("`)")
+            append('\n')
+            append("Surrounding code (line marked with >>> is the cursor line):\n```").append(language).append('\n')
+            append(caretContext)
+            if (!caretContext.endsWith("\n")) append('\n')
+            append("```\n\n")
         }
         append("User request:\n").append(instruction).append("\n\n")
-        append("If the user asks to insert or replace code, return the code inside a single fenced code block. Otherwise answer concisely.")
+        append("If the user asks to insert or replace code, return the code inside a single fenced code block. Otherwise answer concisely about the selected code or the symbol/line at the cursor.")
     }
 
     private fun start(request: InlineEditRequest, profileId: String, prompt: String) {
@@ -344,9 +364,8 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             if (core.start(payload, { requests.isCurrent(request) }) { event -> receive(request, event) }) {
                 request.connected { runCatching { core.cancel(request.id, request.sessionId) } }
             }
-        } catch (error: Exception) {
-            val message = if (error is InsecureProviderException) "配置了 API Key 的供应商必须使用 HTTPS" else "启动失败"
-            app.invokeLater { if (requests.finish(request)) finish(message, isError = true) }
+        } catch (_: Exception) {
+            app.invokeLater { if (requests.finish(request)) finish("启动失败", isError = true) }
         }
     }
 
@@ -363,7 +382,7 @@ private class InlineEditPopup(private val project: Project, private val editor: 
 
     private fun showDelta(text: String) {
         responseBuffer.append(text)
-        outputArea.text = responseBuffer.toString()
+        outputArea.text = renderInlineMarkdownHtml(responseBuffer.toString(), !JBColor.isBright())
         outputArea.caretPosition = outputArea.document.length
     }
 
@@ -384,6 +403,8 @@ private class InlineEditPopup(private val project: Project, private val editor: 
     }
 
     private fun complete() {
+        outputArea.text = renderInlineMarkdownHtml(responseBuffer.toString(), !JBColor.isBright())
+        outputArea.caretPosition = 0
         when (val result = extractCodeReplacement(responseBuffer.toString())) {
             is InlineReplacement.Text -> {
                 replacement = result.value
@@ -407,4 +428,153 @@ private class InlineEditPopup(private val project: Project, private val editor: 
             }
         })
     }
+}
+
+private fun isIdentChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_' || ch == '$'
+
+internal fun extractSymbolAtOffset(text: CharSequence, offset: Int): String {
+    if (text.isEmpty()) return ""
+    var pos = offset.coerceIn(0, text.length)
+    if (pos == text.length || !isIdentChar(text[pos])) {
+        if (pos > 0 && isIdentChar(text[pos - 1])) pos-- else return ""
+    }
+    var start = pos
+    while (start > 0 && isIdentChar(text[start - 1])) start--
+    var end = pos
+    while (end < text.length && isIdentChar(text[end])) end++
+    return text.subSequence(start, end).toString().take(80)
+}
+
+private fun buildCaretContext(text: CharSequence, document: com.intellij.openapi.editor.Document, caretLine: Int, radius: Int = 15): String {
+    val lineCount = document.lineCount
+    if (lineCount == 0) return ""
+    val from = maxOf(0, caretLine - radius)
+    val to = minOf(lineCount - 1, caretLine + radius)
+    return buildString {
+        for (line in from..to) {
+            val lineStart = document.getLineStartOffset(line)
+            val lineEnd = document.getLineEndOffset(line)
+            val prefix = if (line == caretLine) ">>> " else "    "
+            append(prefix).append(line + 1).append(": ").append(text.subSequence(lineStart, lineEnd)).append('\n')
+        }
+    }
+}
+
+private fun escapeHtml(text: String): String = buildString(text.length) {
+    for (ch in text) when (ch) {
+        '&' -> append("&amp;")
+        '<' -> append("&lt;")
+        '>' -> append("&gt;")
+        '"' -> append("&quot;")
+        else -> append(ch)
+    }
+}
+
+private fun formatInlineMarkdown(raw: String, codeBg: String, codeFg: String): String {
+    var html = escapeHtml(raw)
+    html = Regex("`([^`]+)`").replace(html) { m ->
+        "<code style='background:$codeBg;color:$codeFg;padding:1px 3px;font-family:monospace'>${m.groupValues[1]}</code>"
+    }
+    html = Regex("\\*\\*(.+?)\\*\\*").replace(html) { m -> "<b>${m.groupValues[1]}</b>" }
+    return html
+}
+
+internal fun renderInlineMarkdownHtml(markdown: String, dark: Boolean): String {
+    val bg = if (dark) "#1e1f22" else "#f7f8fa"
+    val fg = if (dark) "#dfe1e5" else "#1e2024"
+    val muted = if (dark) "#868a91" else "#6c707e"
+    val border = if (dark) "#393b40" else "#d9dde5"
+    val codeBg = if (dark) "#2b2d30" else "#eceff4"
+    val codeFg = if (dark) "#dfe1e5" else "#1e2024"
+    val preBg = if (dark) "#2b2d30" else "#1e1f22"
+    val preFg = "#dfe1e5"
+    val thBg = if (dark) "#2b2d30" else "#eef1f6"
+
+    val body = StringBuilder()
+    val lines = markdown.replace("\r\n", "\n").split('\n')
+    var i = 0
+    while (i < lines.size) {
+        val line = lines[i]
+        val trimmed = line.trim()
+        when {
+            trimmed.startsWith("```") -> {
+                i++
+                val code = StringBuilder()
+                while (i < lines.size && !lines[i].trim().startsWith("```")) {
+                    if (code.isNotEmpty()) code.append('\n')
+                    code.append(lines[i])
+                    i++
+                }
+                i++
+                body.append("<pre style='background:$preBg;color:$preFg;padding:8px;margin:6px 0;font-family:monospace;font-size:11px'>")
+                    .append(escapeHtml(code.toString()))
+                    .append("</pre>")
+            }
+            trimmed.startsWith("|") && i + 1 < lines.size && lines[i + 1].trim().matches(Regex("\\|[\\s|:-]+\\|?")) -> {
+                val headers = trimmed.trim('|').split('|').map { it.trim() }
+                i += 2
+                body.append("<table style='border-collapse:collapse;width:100%;margin:6px 0;font-size:12px'><tr>")
+                headers.forEach {
+                    body.append("<th style='border:1px solid $border;background:$thBg;padding:4px 8px;text-align:left'>")
+                        .append(formatInlineMarkdown(it, codeBg, codeFg))
+                        .append("</th>")
+                }
+                body.append("</tr>")
+                while (i < lines.size && lines[i].trim().startsWith("|")) {
+                    val cells = lines[i].trim().trim('|').split('|').map { it.trim() }
+                    body.append("<tr>")
+                    cells.forEach {
+                        body.append("<td style='border:1px solid $border;padding:4px 8px'>")
+                            .append(formatInlineMarkdown(it, codeBg, codeFg))
+                            .append("</td>")
+                    }
+                    body.append("</tr>")
+                    i++
+                }
+                body.append("</table>")
+            }
+            trimmed.startsWith("### ") -> {
+                body.append("<div style='font-weight:bold;font-size:12px;margin:8px 0 3px'>")
+                    .append(formatInlineMarkdown(trimmed.removePrefix("### "), codeBg, codeFg))
+                    .append("</div>")
+                i++
+            }
+            trimmed.startsWith("## ") -> {
+                body.append("<div style='font-weight:bold;font-size:13px;margin:8px 0 4px'>")
+                    .append(formatInlineMarkdown(trimmed.removePrefix("## "), codeBg, codeFg))
+                    .append("</div>")
+                i++
+            }
+            trimmed.startsWith("# ") -> {
+                body.append("<div style='font-weight:bold;font-size:14px;margin:8px 0 4px'>")
+                    .append(formatInlineMarkdown(trimmed.removePrefix("# "), codeBg, codeFg))
+                    .append("</div>")
+                i++
+            }
+            trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
+                body.append("<ul style='margin:4px 0 4px 16px;padding:0'>")
+                while (i < lines.size) {
+                    val item = lines[i].trim()
+                    if (!item.startsWith("- ") && !item.startsWith("* ")) break
+                    body.append("<li style='margin:2px 0'>")
+                        .append(formatInlineMarkdown(item.substring(2), codeBg, codeFg))
+                        .append("</li>")
+                    i++
+                }
+                body.append("</ul>")
+            }
+            trimmed.isEmpty() -> {
+                body.append("<div style='height:5px'></div>")
+                i++
+            }
+            else -> {
+                body.append("<div style='margin:2px 0'>")
+                    .append(formatInlineMarkdown(line, codeBg, codeFg))
+                    .append("</div>")
+                i++
+            }
+        }
+    }
+    if (body.isEmpty()) body.append("<span style='color:$muted'>正在生成…</span>")
+    return "<html><body style='background:$bg;color:$fg;font-family:-apple-system,Segoe UI,PingFang SC,sans-serif;font-size:12px;line-height:1.5;margin:0;padding:0'>$body</body></html>"
 }
