@@ -63,6 +63,7 @@ export function createMockHost(options:MockOptions={}) {
   const listeners=new Set<(value:unknown)=>void>();
   const delay=options.delayMs??110;
   let closed=false;
+  let contextOwner="";let contexts:SelectionContext[]=[];
   const emit=(value:unknown)=>{if(!closed)for(const listener of [...listeners])listener(value);};
   const event=(value:ChatEvent)=>{
     const outcome=outcomes.get(value.requestId);
@@ -151,7 +152,11 @@ export function createMockHost(options:MockOptions={}) {
   function appendPrompt(session:SessionSnapshot,start:ChatStartPayload) {
     const prompt=text(start.prompt);
     let content=prompt;
-    if(start.selection){
+    if(start.contexts){
+      if(contextOwner!==session.id||JSON.stringify(start.contexts)!==JSON.stringify(contexts))throw new Error("Invalid contexts");
+      content="Explicitly attached code snapshots:\n"+contexts.map(c=>JSON.stringify(c)).join("\n")+"\n\nUser question:\n"+prompt;
+      contextOwner="";contexts=[];
+    }else if(start.selection){
       const selection=object(start.selection);
       const path=text(selection.path);
       const context=typeof selection.language==="string"?{path,language:selection.language}:{path};
@@ -205,6 +210,18 @@ export function createMockHost(options:MockOptions={}) {
           result={ok:true};break;
         }
         case "context.getSelection":result={...MOCK_SELECTION};break;
+        case "context.attach":{
+          const p=object(payload);const sid=text(p.sessionId);
+          const item=p.source==="file"?{path:"demo/Current.java",text:"class Current {}",language:"JAVA"}:{...MOCK_SELECTION};
+          if(contextOwner!==sid){contextOwner=sid;contexts=[];}
+          if(!contexts.some(c=>JSON.stringify(c)===JSON.stringify(item)))contexts=[...contexts,item];
+          result={contexts:[...contexts],added:true};break;
+        }
+        case "context.detach":{
+          const p=object(payload);if(p.sessionId!==contextOwner)throw new Error("Invalid context owner");
+          contexts=contexts.filter(c=>JSON.stringify(c)!==JSON.stringify(p.context));result=[...contexts];break;
+        }
+        case "context.clear":contextOwner="";contexts=[];result={ok:true};break;
         case "clipboard.copy":{
           const value=text(object(payload).text);
           if(options.clipboard)await options.clipboard(value);

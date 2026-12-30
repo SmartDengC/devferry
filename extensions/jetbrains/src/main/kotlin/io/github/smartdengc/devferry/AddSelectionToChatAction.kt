@@ -9,7 +9,7 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.util.messages.Topic
-import java.util.concurrent.atomic.AtomicReference
+import java.util.ArrayDeque
 
 class AddSelectionToChatAction : AnAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
@@ -24,7 +24,10 @@ class AddSelectionToChatAction : AnAction() {
         val editor = event.getData(CommonDataKeys.EDITOR) ?: return
         val selection = SelectionSource(project).snapshot(editor) ?: return
         val window = ToolWindowManager.getInstance(project).getToolWindow("DevFerry") ?: return
-        project.service<ChatSelectionInbox>().offer(selection)
+        if(!project.service<ChatSelectionInbox>().offer(selection)){
+            com.intellij.openapi.ui.Messages.showWarningDialog(project,"待添加上下文已达上限，请先打开聊天处理。","DevFerry")
+            return
+        }
         window.activate {
             if (!project.isDisposed) project.messageBus.syncPublisher(ChatSelectionListener.TOPIC).selectionAvailable()
         }
@@ -41,9 +44,14 @@ internal fun interface ChatSelectionListener {
 
 @Service(Service.Level.PROJECT)
 internal class ChatSelectionInbox {
-    private val pending = AtomicReference<JsonObject?>()
+    private val pending = ArrayDeque<JsonObject>()
 
-    fun offer(selection: JsonObject) { pending.set(selection) }
-    fun hasSelection() = pending.get() != null
-    fun take(): JsonObject? = pending.getAndSet(null)
+    @Synchronized fun offer(selection: JsonObject): Boolean {
+        if (pending.size >= MAX_CONTEXT_ITEMS) return false
+        pending.addLast(selection.deepCopy())
+        return true
+    }
+    @Synchronized fun hasSelection() = pending.isNotEmpty()
+    @Synchronized fun take(): JsonObject? = pending.pollFirst()
+    @Synchronized fun takeAll(): List<JsonObject> = pending.toList().also { pending.clear() }
 }

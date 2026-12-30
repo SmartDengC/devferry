@@ -8,7 +8,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class HostBridge(
     private val profiles:ProfileStore,private val history:HistoryStore,private val core:CoreProcess,
     private val selection:()->JsonObject?,private val clipboard:(String)->Unit,private val emit:(JsonObject)->Unit,
-    private val shortcutSelection:()->JsonObject?={null}
+    private val shortcutSelection:()->JsonObject?={null},
+    private val currentFile:()->JsonObject?={null},
+    private val shortcutSelections:()->List<JsonObject> = {listOfNotNull(shortcutSelection())}
 ):AutoCloseable{
     private data class Run(val requestId:String,val session:JsonObject,val release:AutoCloseable,var answer:String="",var ended:Boolean=false)
     private val executor=Executors.newSingleThreadExecutor{r->Thread(r,"DevFerry-host").apply{isDaemon=true}}
@@ -18,6 +20,7 @@ class HostBridge(
     private data class Outcome(val sessionId:String,val result:JsonObject)
     private val outcomes=mutableMapOf<String,Outcome>()
     private val active=ConcurrentHashMap<String,Run>();private var preview:JsonObject?=null
+    private val contexts=ChatContexts()
     private fun remember(set:MutableSet<String>,v:String){require(set.size<100000&&set.add(v))}
     fun handle(raw:String):CompletableFuture<JsonObject>{
         if(closed.get()||raw.toByteArray(Charsets.UTF_8).size>MAX_FRAME)return CompletableFuture.completedFuture(json("version" to 1,"id" to "invalid","ok" to false,"error" to "Host rejected request"))
@@ -36,6 +39,7 @@ class HostBridge(
                     is HistoryBusy->"HISTORY_BUSY"
                     is HistoryConflict->"HISTORY_CONFLICT"
                     is SessionLimit->"SESSION_LIMIT"
+                    is ContextLimit->"CONTEXT_LIMIT"
                     is InsecureProviderException->"KEY_REQUIRES_HTTPS"
                     else->"Host rejected request"
                 }
@@ -56,7 +60,7 @@ class HostBridge(
             history.rename(sid,title).also{active[sid]?.session?.addProperty("title",title)}
         }
         "chat.delete"->{val p=fields(payload,"sessionId");val sid=id(p["sessionId"]);require(!active.containsKey(sid));history.delete(sid);json("ok" to true)}
-        "chat.start"->beginTracked(fields(payload,"requestId","sessionId","profileId","userMessageId","prompt","selection"),false)
+        "chat.start"->beginTracked(fields(payload,"requestId","sessionId","profileId","userMessageId","prompt","selection","contexts"),false)
         "chat.regenerate"->beginTracked(fields(payload,"requestId","sessionId","profileId","userMessageId","assistantMessageId"),true)
         "chat.status"->{
             val p=fields(payload,"requestId","sessionId");val rid=id(p["requestId"]);val sid=id(p["sessionId"])
@@ -75,6 +79,23 @@ class HostBridge(
                 preview=selection()?.let{validSelection(it)};preview
             }
         }
+        "context.attach"->{
+            val p=fields(payload,"sessionId","source");val sid=id(p["sessionId"])
+            require(!active.containsKey(sid));history.load(sid)
+            val captured=when(text(p["source"])){
+                "selection"->listOfNotNull(selection())
+                "file"->listOfNotNull(currentFile())
+                "shortcut"->shortcutSelections()
+                else->error("Unknown context source")
+            }
+            val list=contexts.attach(sid,captured)
+            json("contexts" to list,"added" to captured.isNotEmpty())
+        }
+        "context.detach"->{
+            val p=fields(payload,"sessionId","context");val sid=id(p["sessionId"])
+            require(!active.containsKey(sid));contexts.detach(sid,validSelection(p["context"]))
+        }
+        "context.clear"->{fields(payload);contexts.clear();preview=null;json("ok" to true)}
         "clipboard.copy"->{val p=fields(payload,"text");clipboard(text(p["text"],512*1024));json("ok" to true)}
         else->error("Unknown host method")
     }
@@ -105,6 +126,9 @@ class HostBridge(
             val prompt=text(p["prompt"],128*1024);val uid=id(p["userMessageId"])
             require(messages.none{it.asJsonObject["id"].asString==uid})
             var content=prompt
+            require(!(p.has("selection")&&p.has("contexts")))
+            if(p.has("contexts"))content=contexts.content(sid,array(p["contexts"]),prompt)
+            else require(!contexts.has(sid))
             if(p.has("selection")){
                 val chosen=validSelection(p["selection"]);require(chosen==preview)
                 val desc=json("path" to chosen["path"]).apply{if(chosen.has("language"))add("language",chosen["language"])}
@@ -115,7 +139,7 @@ class HostBridge(
         }
         remember(requests,rid);require(!closed.get())
         val committed=history.commitMessages(sid,expected,messages,autoTitle)
-        outcomes[rid]=Outcome(sid,json("status" to "accepted"));preview=null
+        outcomes[rid]=Outcome(sid,json("status" to "accepted"));preview=null;contexts.clear()
         val run=Run(rid,committed,release);active[sid]=run
         // A committed user turn is accepted, even if the Core fails to start.
         // Terminate via the same path used for streaming failures (release lease).

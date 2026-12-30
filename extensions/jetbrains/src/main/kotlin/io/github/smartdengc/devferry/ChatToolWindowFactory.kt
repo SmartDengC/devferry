@@ -83,7 +83,7 @@ class ChatToolWindowFactory:ToolWindowFactory {
         ApplicationManager.getApplication().messageBus.connect(lifetime).subscribe(LafManagerListener.TOPIC,LafManagerListener{if(chatReady.get())notifyTheme()})
         ApplicationManager.getApplication().messageBus.connect(lifetime).subscribe(EditorColorsManager.TOPIC,EditorColorsListener{if(chatReady.get())notifyTheme()})
         val bridge=HostBridge(settings.store,history,core,{source.get()},{source.copy(it)},
-            {post(json("version" to 1,"id" to uuid(),"method" to "chat.event","payload" to it))},selectionInbox::take)
+            {post(json("version" to 1,"id" to uuid(),"method" to "chat.event","payload" to it))},selectionInbox::take,source::getCurrentFile,selectionInbox::takeAll)
         Disposer.register(lifetime){
             disposed.set(true)
             ApplicationManager.getApplication().executeOnPooledThread{bridge.close();resource.close()}

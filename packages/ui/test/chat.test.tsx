@@ -361,3 +361,23 @@ it("a rejected status after lost negative ack unlocks the original draft safely"
     expect(app.host.snapshot().sessions[0].messages).toHaveLength(0);
   }finally{app.close();}
 });
+
+it("IDEA attaches current file and selection, removes one before sending",async()=>{
+  document.documentElement.dataset.host="jetbrains";
+  const app=await setup();
+  try{
+    fireEvent.click(screen.getByRole("button",{name:"添加当前文件"}));
+    await screen.findByText("demo/Current.java");
+    fireEvent.click(screen.getByRole("button",{name:"添加选中代码"}));
+    await screen.findByText("demo/Example.ts");
+    expect(screen.getByText("demo/Current.java")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"移除 demo/Current.java"}));
+    await waitFor(()=>expect(screen.queryByText("demo/Current.java")).not.toBeInTheDocument());
+    fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"解释代码"}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+    await screen.findByText("生成完成");
+    expect(app.seen.find(x=>x.method==="chat.start")?.payload).toMatchObject({
+      contexts:[{path:"demo/Example.ts",text:expect.stringContaining("const example")}]
+    });
+  }finally{app.close();delete document.documentElement.dataset.host;}
+});
