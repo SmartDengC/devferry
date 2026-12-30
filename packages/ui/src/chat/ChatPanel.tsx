@@ -15,7 +15,7 @@ function rejectionNotice(error:unknown):string {
     case "HISTORY_DAMAGED":return "本地历史有损坏，原始文件已保留。";
     case "SESSION_LIMIT":return "当前会话已达到大小限制，草稿已保留。请先复制草稿，再开启新会话继续。";
     case "CONTEXT_LIMIT":return "上下文已达到 8 项或 128 KiB 上限，请移除部分内容再试。";
-    case "KEY_REQUIRES_HTTPS":return "配置了 API Key 的供应商必须使用 HTTPS。";
+    case "KEY_REQUIRES_HTTPS":return "配置了 API Key 的 HTTP 供应商需在设置中勾选「允许通过 HTTP 明文发送 API Key」，或改用 HTTPS。";
     default:return "Host 拒绝了此次请求，未发送；原有内容已保留。";
   }
 }
@@ -86,7 +86,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const [settling,setSettling]=useState(false);
   const [requiresReload,setRequiresReload]=useState(false);
   const selected=profiles.find(p=>p.id===selectedId);
-  const blocked=selected?.hasKey&&/^http:/i.test(selected.baseUrl);
+  const blocked=Boolean(selected?.hasKey&&/^http:/i.test(selected.baseUrl)&&!selected.allowInsecureHttpKey);
   const canSend=Boolean(selected&&!blocked);
   const active=state.turn?.phase==="streaming";
   const busy=active||settling||contextPending;
@@ -514,7 +514,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
             </form>
             {unknown&&<div className="notice">请求可能已送出。请检查发送状态，避免重复发送；草稿可复制。</div>}
             {!selected&&!loading&&<div className="notice">请先配置供应商。</div>}
-            {blocked&&<div className="notice">配置了 API Key 的供应商必须使用 HTTPS。</div>}
+            {blocked&&<div className="notice">配置了 API Key 的 HTTP 供应商需在设置中勾选「允许通过 HTTP 明文发送 API Key」，或改用 HTTPS。</div>}
             {notice&&<div className="notice" role="alert">{notice}</div>}
             <div className="composer-footnote" id="message-shortcuts">Enter 发送 · Shift+Enter 换行</div>
             {mock&&<div className="composer-footnote">Mock 模式：输入仅存内存，密钥不持久化、不发送到网络。</div>}

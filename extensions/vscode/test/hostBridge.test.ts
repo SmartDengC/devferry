@@ -42,9 +42,12 @@ describe("P3 host",()=>{
     const metadataKey=[...f.values.keys()][0];
     f.values.set(metadataKey,[insecure]); // An existing HTTP profile can still have a key from prior releases.
     expect(await f.req("settings.test",{id:profile.id})).toMatchObject({ok:false,error:"KEY_REQUIRES_HTTPS"});
-    expect(await f.ok("settings.list")).toEqual([{...insecure,hasKey:true}]);
-    expect([...f.keys.values()]).toEqual(["fixture-secret"]);
+    const allowed={...insecure,allowInsecureHttpKey:true};
+    expect(await f.ok("settings.save",{profile:allowed,apiKey:"http-secret"})).toMatchObject({baseUrl:insecure.baseUrl,allowInsecureHttpKey:true,hasKey:true});
+    expect([...f.keys.values()]).toEqual(["http-secret"]);
+    expect(await f.ok("settings.list")).toEqual([{...allowed,hasKey:true}]);
     f.values.set(metadataKey,[profile]);
+    await f.ok("settings.save",{profile,apiKey:"fixture-secret"});
     await f.ok("settings.save",{profile:{...profile,name:"renamed"}});expect([...f.keys.values()]).toEqual(["fixture-secret"]);
     expect((await f.req("settings.save",{profile:{...profile,baseUrl:"https://other.test"}})).ok).toBe(false);
     await f.ok("settings.save",{profile,apiKey:"new-secret"});expect([...f.keys.values()]).toEqual(["new-secret"]);

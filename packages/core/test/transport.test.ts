@@ -33,6 +33,20 @@ it("blocks authenticated HTTP before touching the server or explicit proxy", asy
   } finally {await server.close();}
 });
 
+it("allows authenticated HTTP when allowInsecureHttpKey is explicitly enabled", async () => {
+  let received: unknown;
+  const server=await mockServer((req,res)=>{
+    received=req.headers.authorization;
+    res.writeHead(200,{"content-type":"text/event-stream"});
+    res.end("data: ok\n\n");
+  });
+  try {
+    const out=await collect(streamHttp(server.url,keyed,new AbortController().signal,{...network,allowInsecureHttpKey:true}));
+    expect(received).toBe("Bearer fake-key");
+    expect(Buffer.concat(out).toString("utf8")).toContain("data: ok");
+  } finally {await server.close();}
+});
+
 it("does not follow an authenticated HTTPS redirect to HTTP", async () => {
   let called=0,received:unknown;
   const tls=loopbackCertificate(),original=getCACertificates("default");

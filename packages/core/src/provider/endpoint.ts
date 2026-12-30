@@ -1,6 +1,6 @@
 import type { ProviderProfile, ProviderProtocol } from "@assistant/protocol";
 
-const FIELDS = ["id","name","protocol","baseUrl","modelId","maxOutputTokens","timeoutMs","proxyMode","proxyUrl"];
+const FIELDS = ["id","name","protocol","baseUrl","modelId","maxOutputTokens","timeoutMs","proxyMode","proxyUrl","allowInsecureHttpKey"];
 
 function nonempty(value: unknown, label: string, max = 512): string {
   if (typeof value !== "string" || !value.trim() || value.length > max || /[\u0000-\u001f\u007f]/.test(value)) throw new Error(`Invalid ${label}`);
@@ -50,7 +50,11 @@ export function validateProfile(input: unknown): ProviderProfile {
     modelId: nonempty(data.modelId,"model ID"), maxOutputTokens: positive(data.maxOutputTokens,4096,"max output tokens",1000000),
     timeoutMs: positive(data.timeoutMs,60000,"timeout",3600000), proxyMode
   };
+  if (data.allowInsecureHttpKey !== undefined && typeof data.allowInsecureHttpKey !== "boolean") {
+    throw new Error("Invalid allowInsecureHttpKey flag");
+  }
   if (proxyMode === "explicit") profile.proxyUrl = proxyRoot(data.proxyUrl);
+  if (data.allowInsecureHttpKey === true) profile.allowInsecureHttpKey = true;
   return profile;
 }
 

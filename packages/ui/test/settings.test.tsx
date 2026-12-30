@@ -18,16 +18,31 @@ it("rejects a key on HTTP, permits a keyless connection, and shows only key stat
     fireEvent.change(screen.getByLabelText("Model ID"),{target:{value:"custom-model"}});
     fireEvent.change(screen.getByLabelText("API Key"),{target:{value:"fake-key-for-ui-test"}});
     fireEvent.click(screen.getByRole("button",{name:"保存供应商"}));
-    await screen.findByText("配置了 API Key 的供应商必须使用 HTTPS。");
+    await screen.findByText("配置了 API Key 的 HTTP 供应商需勾选「允许通过 HTTP 明文发送 API Key」，或改用 HTTPS。");
     expect(screen.getByLabelText("API Key")).toHaveValue("");
     expect(host.snapshot().profiles.some(p=>p.name==="我的网关")).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox",{name:/允许通过 HTTP 明文发送 API Key/}));
+    fireEvent.change(screen.getByLabelText("API Key"),{target:{value:"fake-key-for-ui-test"}});
     fireEvent.click(screen.getByRole("button",{name:"保存供应商"}));
     await screen.findByText("供应商已保存");
-    expect(screen.getByText("密钥未配置")).toBeInTheDocument();
+    expect(screen.getByText("密钥已配置")).toBeInTheDocument();
+    expect(host.snapshot().profiles.find(p=>p.name==="我的网关")).toMatchObject({allowInsecureHttpKey:true,hasKey:true});
     fireEvent.click(screen.getByRole("button",{name:"测试连接"}));
     await screen.findByText("Mock 连接测试通过（未调用模型）");
     fireEvent.click(screen.getByRole("button",{name:"返回聊天"}));
     await waitFor(()=>expect(screen.getByRole("combobox",{name:"模型"})).toHaveDisplayValue("我的网关 · custom-model"));
+    fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"http keyed chat"}});
+    expect(screen.getByRole("button",{name:"发送"})).toBeEnabled();
+    fireEvent.click(screen.getByRole("button",{name:"供应商设置"}));
+    fireEvent.click(screen.getByRole("button",{name:"新增供应商"}));
+    fireEvent.change(screen.getByLabelText("供应商名称"),{target:{value:"无密钥网关"}});
+    fireEvent.change(screen.getByLabelText("Base URL"),{target:{value:"http://gateway.example:15000/api/v1/"}});
+    fireEvent.change(screen.getByLabelText("Model ID"),{target:{value:"custom-model"}});
+    fireEvent.click(screen.getByRole("button",{name:"保存供应商"}));
+    await screen.findByText("供应商已保存");
+    expect(screen.getByText("密钥未配置")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"返回聊天"}));
+    await waitFor(()=>expect(screen.getByRole("combobox",{name:"模型"})).toHaveDisplayValue("无密钥网关 · custom-model"));
     fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:"keyless chat"}});
     expect(screen.getByRole("button",{name:"发送"})).toBeEnabled();
     fireEvent.click(screen.getByRole("button",{name:"供应商设置"}));
@@ -38,8 +53,8 @@ it("rejects a key on HTTP, permits a keyless connection, and shows only key stat
     expect(screen.getByLabelText("API Key")).toHaveValue("");
     fireEvent.change(screen.getByLabelText("Base URL"),{target:{value:"http://gateway.example/api/v1/"}});
     fireEvent.click(screen.getByRole("button",{name:"保存供应商"}));
-    await screen.findByText("配置了 API Key 的供应商必须使用 HTTPS。");
-    expect(host.snapshot().profiles.find(p=>p.name==="我的网关")).toMatchObject({
+    await screen.findByText("配置了 API Key 的 HTTP 供应商需勾选「允许通过 HTTP 明文发送 API Key」，或改用 HTTPS。");
+    expect(host.snapshot().profiles.find(p=>p.name==="无密钥网关")).toMatchObject({
       baseUrl:"https://gateway.example/api/v1/",hasKey:true
     });
     expect(JSON.stringify(host.snapshot())).not.toContain("fake-key-for-ui-test");

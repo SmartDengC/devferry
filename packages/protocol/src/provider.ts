@@ -12,4 +12,6 @@ export interface ProviderProfile {
   timeoutMs: number;
   proxyMode: ProxyMode;
   proxyUrl?: string;
+  /** Explicit opt-in to send an API key over plaintext HTTP (e.g., trusted intranet). */
+  allowInsecureHttpKey?: boolean;
 }

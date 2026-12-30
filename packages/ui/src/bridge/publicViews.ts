@@ -19,10 +19,12 @@ export function publicProfile(input:unknown):PublicProviderProfile {
   const p=object(input);
   if(p.protocol!=="openai-chat"&&p.protocol!=="anthropic-messages")throw Error("Invalid public protocol");
   if(p.proxyMode!=="direct"&&p.proxyMode!=="explicit")throw Error("Invalid public proxy mode");
+  if(p.allowInsecureHttpKey!==undefined&&typeof p.allowInsecureHttpKey!=="boolean")throw Error("Invalid public HTTP key flag");
   if(typeof p.hasKey!=="boolean")throw Error("Invalid public Key status");
   return {id:str(p.id),name:str(p.name),protocol:p.protocol,baseUrl:safeUrl(p.baseUrl),modelId:str(p.modelId),
     maxOutputTokens:pos(p.maxOutputTokens),timeoutMs:pos(p.timeoutMs),proxyMode:p.proxyMode,
-    ...(p.proxyMode==="explicit"?{proxyUrl:safeUrl(p.proxyUrl,true)}:{}),hasKey:p.hasKey};
+    ...(p.proxyMode==="explicit"?{proxyUrl:safeUrl(p.proxyUrl,true)}:{}),
+    ...(p.allowInsecureHttpKey===true?{allowInsecureHttpKey:true}:{}),hasKey:p.hasKey};
 }
 export function publicProfiles(input:unknown):PublicProviderProfile[]{
   if(!Array.isArray(input))throw Error("Invalid public provider list");

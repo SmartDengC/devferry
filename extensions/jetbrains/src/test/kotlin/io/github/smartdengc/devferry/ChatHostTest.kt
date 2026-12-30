@@ -51,6 +51,13 @@ class ChatHostTest {
         f.keys["p"]="older-secure-key"
         assertTrue(runCatching{f.profiles.get("p")}.exceptionOrNull() is InsecureProviderException)
         assertEquals("older-secure-key",f.keys["p"])
+        assertTrue(f.profiles.availableProfiles().isEmpty())
+        val allowedProfile=profile("$url/").apply{addProperty("allowInsecureHttpKey",true)}
+        val allowedSaved=f.profiles.save(allowedProfile,"http-fixture-key")
+        assertTrue(allowedSaved["allowInsecureHttpKey"].asBoolean)
+        assertTrue(allowedSaved["hasKey"].asBoolean)
+        assertEquals("http-fixture-key",f.profiles.get("p").second)
+        assertEquals(1,f.profiles.availableProfiles().size)
     }
     @Test fun providerMetadataWriteThroughSurvivesNewServiceInstance(){
         val root=Files.createTempDirectory("devferry-provider")

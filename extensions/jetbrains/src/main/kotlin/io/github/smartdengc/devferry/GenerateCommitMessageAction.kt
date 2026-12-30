@@ -190,7 +190,7 @@ private class GenerateCommitTask(
             request.cancel()
             Thread.currentThread().interrupt()
         } catch (_: InsecureProviderException) {
-            request.fail("配置了 API Key 的供应商必须使用 HTTPS。")
+            request.fail("配置了 API Key 的 HTTP 供应商需在设置中勾选「允许通过 HTTP 明文发送 API Key」。")
         } catch (_: Exception) {
             request.fail("生成 Commit 信息失败，请检查模型配置和 DevFerry 运行环境。")
         } finally {

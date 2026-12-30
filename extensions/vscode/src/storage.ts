@@ -12,7 +12,7 @@ const PROFILE_KEY="devferry.profiles.v1";
 const secretName=(id:string)=>"devferry.provider.v1."+id;
 export class InsecureProviderError extends Error {}
 function requireSecureKey(profile:ProviderProfile,key?:string){
-  if(key&&new URL(profile.baseUrl).protocol!=="https:")throw new InsecureProviderError();
+  if(key&&new URL(profile.baseUrl).protocol!=="https:"&&!profile.allowInsecureHttpKey)throw new InsecureProviderError();
 }
 export const validId=(value:unknown):value is string=>typeof value==="string"&&/^[a-zA-Z0-9_-]{1,128}$/.test(value);
 function id(value:unknown){if(!validId(value))throw Error("Invalid ID");return value;}

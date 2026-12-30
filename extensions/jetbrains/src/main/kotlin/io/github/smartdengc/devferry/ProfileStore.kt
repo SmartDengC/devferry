@@ -6,13 +6,14 @@ import java.net.URI
 interface SecretAccess {fun get(id:String):String?;fun put(id:String,value:String);fun remove(id:String)}
 internal class InsecureProviderException : IllegalArgumentException()
 private fun requireSecureKey(profile:JsonObject,key:String?) {
-    if(!key.isNullOrEmpty()&&!URI(profile["baseUrl"].asString).scheme.equals("https",ignoreCase=true)) {
+    val allowed = profile["allowInsecureHttpKey"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
+    if(!key.isNullOrEmpty()&&!URI(profile["baseUrl"].asString).scheme.equals("https",ignoreCase=true)&&!allowed) {
         throw InsecureProviderException()
     }
 }
 /** Validate public metadata independently of workspace files; Core revalidates before network. */
 internal fun validateProfile(input:JsonElement?):JsonObject {
-    val p=fields(input,"id","name","protocol","baseUrl","modelId","maxOutputTokens","timeoutMs","proxyMode","proxyUrl")
+    val p=fields(input,"id","name","protocol","baseUrl","modelId","maxOutputTokens","timeoutMs","proxyMode","proxyUrl","allowInsecureHttpKey")
     fun clean(v:JsonElement?,limit:Int):String=text(v,limit).trim().also{require(it.none{c->c.code<32||c.code==127})}
     val protocol=clean(p["protocol"],128);require(protocol in listOf("openai-chat","anthropic-messages"))
     val base=clean(p["baseUrl"],2048)
@@ -29,6 +30,11 @@ internal fun validateProfile(input:JsonElement?):JsonObject {
         require(proxy.scheme=="http"&&proxy.host!=null&&proxy.userInfo==null&&proxy.rawQuery==null&&proxy.rawFragment==null&&proxy.path in listOf("","/"))
         result.addProperty("proxyUrl",proxy.toString().trimEnd('/'))
     }else require(!p.has("proxyUrl")||p["proxyUrl"].asString.isEmpty())
+    if(p.has("allowInsecureHttpKey")){
+        val flag=p["allowInsecureHttpKey"]
+        require(flag.isJsonPrimitive&&flag.asJsonPrimitive.isBoolean)
+        if(flag.asBoolean)result.addProperty("allowInsecureHttpKey",true)
+    }
     return result
 }
 class ProfileStore(private val getMetadata:()->String,private val putMetadata:(String)->Unit,private val secrets:SecretAccess) {
@@ -62,4 +68,8 @@ class ProfileStore(private val getMetadata:()->String,private val putMetadata:(S
 }
 
 internal fun ProfileStore.availableProfiles(): List<JsonObject> =
-    list().map { it.asJsonObject }.filterNot { bool(it["hasKey"]) && it["baseUrl"].asString.startsWith("http:", ignoreCase = true) }
+    list().map { it.asJsonObject }.filterNot {
+        bool(it["hasKey"]) &&
+            it["baseUrl"].asString.startsWith("http:", ignoreCase = true) &&
+            !bool(it["allowInsecureHttpKey"])
+    }

@@ -16,7 +16,7 @@ interface MockOptions {
 class InsecureMockProvider extends Error {}
 
 function requireSecureProfile(profile: PublicProviderProfile) {
-  if (profile.hasKey && /^http:/i.test(profile.baseUrl)) throw new InsecureMockProvider();
+  if (profile.hasKey && /^http:/i.test(profile.baseUrl) && !profile.allowInsecureHttpKey) throw new InsecureMockProvider();
 }
 
 function mockProxyUrl(mode:PublicProviderProfile["proxyMode"],value:unknown):string|undefined {
@@ -95,10 +95,12 @@ export function createMockHost(options:MockOptions={}) {
     const proxyUrl=mockProxyUrl(p.proxyMode,p.proxyUrl);
     const maxOutputTokens=Number(p.maxOutputTokens),timeoutMs=Number(p.timeoutMs);
     if(!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>1000000||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>3600000)throw new Error("Invalid limits");
+    const allowInsecureHttpKey=p.allowInsecureHttpKey===true;
+    if(p.allowInsecureHttpKey!==undefined&&typeof p.allowInsecureHttpKey!=="boolean")throw new Error("Invalid HTTP key flag");
     const previous=profiles.find(x=>x.id===id);
     const suppliedKey=typeof raw.apiKey==="string"&&Boolean(raw.apiKey.trim());
     const hasKey=suppliedKey||Boolean(previous?.hasKey);
-    const saved:PublicProviderProfile={id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),hasKey};
+    const saved:PublicProviderProfile={id,name,baseUrl,modelId,protocol:p.protocol,maxOutputTokens,timeoutMs,proxyMode:p.proxyMode,...(proxyUrl?{proxyUrl}:{}),...(allowInsecureHttpKey?{allowInsecureHttpKey:true}:{}),hasKey};
     requireSecureProfile(saved);
     if(!suppliedKey)checkRetainedKeyRoute(previous,saved);
     return saved;
