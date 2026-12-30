@@ -259,5 +259,11 @@ export class HostBridge {
     if(!success)throw Error("Connection failed");
     return {message:"连接测试通过"};
   }
-  dispose(){this.disposed=true;this.preview=undefined;this.contexts.clear();if(this.connectionTest)this.core.cancel(this.connectionTest);for(const run of this.active.values())this.core.cancel(run.requestId);}
+  dispose(){
+    this.disposed=true;
+    this.preview=undefined;
+    this.contexts.clear();
+    if(this.connectionTest)this.core.cancel(this.connectionTest);
+    for(const run of this.active.values())this.core.cancel(run.requestId);
+  }
 }

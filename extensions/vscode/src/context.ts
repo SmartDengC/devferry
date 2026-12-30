@@ -42,8 +42,8 @@ export async function currentFile():Promise<SelectionContext|null> {
   const text=doc.getText();
   if(Buffer.byteLength(text,"utf8")>MAX_CONTEXT_BYTES||!text.trim())return null;
   // Binary files reopened as text can contain control characters even without NULs.
-  for(let i=0;i<text.length;i++){
-    const code=text.charCodeAt(i);
+  for(const char of text){
+    const code=char.codePointAt(0)??0;
     if(code<9||(code>13&&code<32)||(code>=127&&code<=159))return null;
   }
   return {path:vscode.workspace.asRelativePath(doc.uri,false),text,language:doc.languageId};

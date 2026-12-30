@@ -4,7 +4,7 @@ import {mergeContexts,normalizeContext,sameContext,type SelectionContext} from "
 export class ChatContexts {
   private owner?:string;
   private items:SelectionContext[]=[];
-  private snapshot():SelectionContext[]{return this.items.map(normalizeContext);}
+  private snapshot():SelectionContext[]{return this.items.map(item=>({...item}));}
 
   attach(sessionId:string,incoming:SelectionContext[]):SelectionContext[]{
     const previous=this.owner===sessionId?this.items:[];
@@ -34,8 +34,7 @@ export class ChatContexts {
 
   content(sessionId:string,supplied:SelectionContext[],prompt:string):string {
     if(this.owner!==sessionId||!this.items.length)throw new Error("No attached contexts");
-    const normalizedSupplied=supplied.map(normalizeContext);
-    if(normalizedSupplied.length!==this.items.length||normalizedSupplied.some((item,i)=>!sameContext(item,this.items[i]))){
+    if(supplied.length!==this.items.length||supplied.some((item,i)=>!sameContext(item,this.items[i]))){
       throw new Error("Contexts were not previewed");
     }
     const snapshots=this.items.map(item=>JSON.stringify(item));
