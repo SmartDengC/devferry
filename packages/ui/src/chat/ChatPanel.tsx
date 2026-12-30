@@ -501,22 +501,20 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
             {selection&&<div className="selection-card"><div><strong title={selection.path}>{selection.path}</strong><button type="button" className="quiet" disabled={busy} onClick={()=>setSelection(undefined)} aria-label="移除选中代码">移除选中代码</button></div><pre>{selection.text}</pre></div>}
             <form className="composer" onSubmit={(e:FormEvent)=>{e.preventDefault();void send();}}>
               <label className="sr-only" htmlFor="message-input">消息</label>
-              <textarea ref={messageInput} id="message-input" rows={3} value={prompt} disabled={loading||settling||(active&&confirmed)} readOnly={active&&!confirmed} onChange={e=>setPrompt(e.target.value)} placeholder="输入你的问题…" aria-describedby="message-shortcuts" onKeyDown={e=>{
+              <textarea ref={messageInput} id="message-input" rows={3} value={prompt} disabled={loading||settling||(active&&confirmed)} readOnly={active&&!confirmed} onChange={e=>setPrompt(e.target.value)} placeholder="输入你的问题…" onKeyDown={e=>{
                 if(e.key!=="Enter"||e.shiftKey||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return;
                 e.preventDefault();
                 if(!e.repeat)void send();
               }}/>
               <div className="composer-toolbar"><button type="button" disabled={busy||loading} onClick={()=>void addSelection()}>添加选中代码</button>{ideaContext&&<button type="button" disabled={busy||loading} onClick={()=>void attachContext("file")}>添加当前文件</button>}
-                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={busy||loading||requiresReload||!canSend||Boolean(prompt.trim())||Boolean(selection)||contexts.length>0} onClick={()=>void send(true)}>重新生成</button>}
-                  {active?<>{(confirmed||unknown)&&<button type="button" disabled={checking} onClick={()=>void checkStatus()}>检查发送状态</button>}{confirmed&&<button className="stop" type="button" disabled={stopping} onClick={()=>void stop()}>停止生成</button>}</>:<button className="primary" type="submit" disabled={!prompt.trim()||busy||loading||requiresReload||!canSend}>发送</button>}
+                <div className="compose-right">{!active&&state.messages.length>0&&<button type="button" disabled={busy||loading||requiresReload||!canSend||Boolean(prompt.trim())||Boolean(selection)||contexts.length>0} title={blocked?"当前 HTTP 供应商已配置密钥，请在「供应商设置」中勾选允许明文发送或改用 HTTPS":undefined} onClick={()=>void send(true)}>重新生成</button>}
+                  {active?<>{(confirmed||unknown)&&<button type="button" disabled={checking} onClick={()=>void checkStatus()}>检查发送状态</button>}{confirmed&&<button className="stop" type="button" disabled={stopping} onClick={()=>void stop()}>停止生成</button>}</>:<button className="primary" type="submit" disabled={!prompt.trim()||busy||loading||requiresReload||!canSend} title={blocked?"当前 HTTP 供应商已配置密钥，请在「供应商设置」中勾选允许明文发送或改用 HTTPS":undefined}>发送</button>}
                 </div>
               </div>
             </form>
             {unknown&&<div className="notice">请求可能已送出。请检查发送状态，避免重复发送；草稿可复制。</div>}
             {!selected&&!loading&&<div className="notice">请先配置供应商。</div>}
-            {blocked&&<div className="notice">配置了 API Key 的 HTTP 供应商需在设置中勾选「允许通过 HTTP 明文发送 API Key」，或改用 HTTPS。</div>}
             {notice&&<div className="notice" role="alert">{notice}</div>}
-            <div className="composer-footnote" id="message-shortcuts">Enter 发送 · Shift+Enter 换行</div>
             {mock&&<div className="composer-footnote">Mock 模式：输入仅存内存，密钥不持久化、不发送到网络。</div>}
           </div>
         </>}
