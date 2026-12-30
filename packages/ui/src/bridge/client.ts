@@ -61,7 +61,7 @@ export class BridgeClient {
     if(!pending)return;
     this.pending.delete(value.id);clearTimeout(pending.timer);
     if(value.ok)pending.resolve(value.result);
-    else pending.reject(new BridgeRequestError("rejected",["KEY_REQUIRES_HTTPS","HISTORY_CONFLICT","HISTORY_BUSY","SESSION_LIMIT","HISTORY_DAMAGED"].includes(value.error)?value.error:"Host request failed"));
+    else pending.reject(new BridgeRequestError("rejected",["KEY_REQUIRES_HTTPS","HISTORY_CONFLICT","HISTORY_BUSY","SESSION_LIMIT","HISTORY_DAMAGED","CONTEXT_LIMIT"].includes(value.error)?value.error:"Host request failed"));
   }
 }
 export type UiBridge=Pick<BridgeClient,"request"|"subscribe">;

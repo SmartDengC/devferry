@@ -3,7 +3,7 @@ import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createServer} from "node:http";
-import type {ChatEvent,ProviderProfile,ResponseEnvelope} from "@assistant/protocol";
+import {MAX_CONTEXT_BYTES,MAX_CONTEXT_ITEMS,type ChatEvent,type ProviderProfile,type ResponseEnvelope,type SelectionContext} from "@assistant/protocol";
 import {ProfileStore,HistoryStore,projectKey} from "../src/storage";
 import {HostBridge} from "../src/hostBridge";
 import {renderChatHtml} from "../src/chatViewHtml";
@@ -104,6 +104,32 @@ describe("P3 host",()=>{
       expect(await f.history.list()).toEqual([]);
     }finally{host.dispose();}
   });
+  it("rejects over-budget shortcut batches atomically and clears attached snapshots",async()=>{
+    const f=await fixture();
+    const session=await f.ok("chat.new");
+    const item={path:"中文.ts",text:"中".repeat(24_000)};
+    let captures:SelectionContext[]=[];
+    const host=new HostBridge(f.store,f.history,()=>null,async()=>{},()=>{},undefined,undefined,()=>captures);
+    let n=0;
+    function request(method:string,payload:unknown={}){
+      return host.handle({version:1,id:`context-${++n}`,method,payload});
+    }
+    function attach(items:SelectionContext[]){
+      captures=items;
+      return request("context.attach",{sessionId:session.id,source:"shortcut"});
+    }
+    try{
+      expect(await attach([item])).toMatchObject({ok:true,result:{contexts:[item]}});
+      const another={...item,path:"另一个.ts"};
+      expect(JSON.stringify([item,another]).length).toBeLessThan(MAX_CONTEXT_BYTES);
+      expect(await attach([another])).toMatchObject({ok:false,error:"CONTEXT_LIMIT"});
+      const many=Array.from({length:MAX_CONTEXT_ITEMS},(_,i)=>({path:`f${i}.ts`,text:"code"}));
+      expect(await attach(many)).toMatchObject({ok:false,error:"CONTEXT_LIMIT"});
+      expect(await attach([])).toMatchObject({ok:true,result:{contexts:[item],added:false}});
+      expect(await request("context.clear")).toMatchObject({ok:true});
+      expect(await attach([])).toMatchObject({ok:true,result:{contexts:[],added:false}});
+    }finally{host.dispose();}
+  });
   it("uses actual Core SSE for both protocols, only explicit selection, persists complete turns and cancel",async()=>{
     const f=await fixture();const requests:any[]=[];
     let slow=false;
@@ -155,5 +181,49 @@ describe("P3 host",()=>{
     const result=renderChatHtml('<html><head><meta http-equiv="Content-Security-Policy" content="old"><script type="module" src="./assets/a.js"></script><link rel="stylesheet" href="./assets/a.css"></head><body></body></html>',"nonce123","vscode-webview:",p=>"vscode-resource:/"+p);
     expect(result.indexOf("acquireVsCodeApi")).toBeLessThan(result.indexOf("vscode-resource:/assets/a.js"));
     expect(result).toContain("connect-src 'none'");expect(result).toContain("nonce-nonce123");expect(result).not.toContain('content="old"');
+  });
+  it("supports multi-file context attach/detach/clear and filters blocked HTTP profiles",async()=>{
+    const f=await fixture();
+    const server=createServer(async(_req,res)=>{
+      res.writeHead(200,{"content-type":"text/event-stream"});
+      res.end('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    });
+    await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
+    const port=(server.address() as any).port;
+    const file={path:"src/file.ts",text:"export const answer = 42;",language:"typescript"};
+    const sel={path:"src/sel.ts",text:"const x = 1;",language:"typescript"};
+    const host=new HostBridge(f.store,f.history,()=>sel,async()=>{},e=>f.events.push(e),()=>null,()=>file,()=>[file]);
+    try{
+      // Save one blocked legacy HTTP profile with key and one valid keyless HTTP profile.
+      f.values.set("devferry.profiles.v1",[{...profile,id:"blocked",baseUrl:`http://127.0.0.1:${port}/v1`}]);
+      f.keys.set("devferry.provider.v1.blocked","secret");
+      expect(await f.store.availableProfiles()).toEqual([]);
+      const good={...profile,id:"ok",baseUrl:`http://127.0.0.1:${port}/v1`};
+      await f.store.save(good);
+      expect((await f.store.availableProfiles()).map(p=>p.id)).toEqual(["ok"]);
+
+      const session=(await host.handle({version:1,id:"c1",method:"chat.new",payload:{}}));
+      expect(session.ok).toBe(true);if(!session.ok)throw Error(session.error);
+      const sid=(session.result as any).id;
+
+      const attachedFile=await host.handle({version:1,id:"c2",method:"context.attach",payload:{sessionId:sid,source:"file"}});
+      expect(attachedFile).toMatchObject({ok:true,result:{added:true,contexts:[file]}});
+      const attachedSel=await host.handle({version:1,id:"c3",method:"context.attach",payload:{sessionId:sid,source:"selection"}});
+      expect(attachedSel).toMatchObject({ok:true,result:{added:true,contexts:[file,sel]}});
+      const detached=await host.handle({version:1,id:"c4",method:"context.detach",payload:{sessionId:sid,context:sel}});
+      expect(detached).toMatchObject({ok:true,result:[file]});
+
+      // Rejects mixing selection and contexts or omitting attached contexts.
+      const mixed=await host.handle({version:1,id:"c5",method:"chat.start",payload:{sessionId:sid,requestId:"rm",profileId:"ok",userMessageId:"um",prompt:"hi",selection:sel,contexts:[file]}});
+      expect(mixed.ok).toBe(false);
+      const omitted=await host.handle({version:1,id:"c6",method:"chat.start",payload:{sessionId:sid,requestId:"ro",profileId:"ok",userMessageId:"uo",prompt:"hi"}});
+      expect(omitted.ok).toBe(false);
+
+      const started=await host.handle({version:1,id:"c7",method:"chat.start",payload:{sessionId:sid,requestId:"r-ctx",profileId:"ok",userMessageId:"u-ctx",prompt:"explain",contexts:[file]}});
+      expect(started.ok).toBe(true);
+      await waitFor(()=>f.events.some(e=>e.requestId==="r-ctx"&&e.type==="done"));
+      const loaded=await host.handle({version:1,id:"c8",method:"chat.load",payload:{sessionId:sid}});
+      expect(loaded.ok&&((loaded.result as any).messages[0].content as string).includes("src/file.ts")).toBe(true);
+    }finally{host.dispose();f.host.dispose();server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
   });
 });

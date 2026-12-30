@@ -14,6 +14,7 @@ export const makeReady = (input: unknown) => reply(input, "hello", "ready");
 
 export * from "./provider";
 export * from "./chat";
+export * from "./context";
 export * from "./bridge";
 
 export * from "./ui";

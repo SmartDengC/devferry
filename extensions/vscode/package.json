@@ -47,14 +47,68 @@
       {
         "command": "devferry.addSelectionToChat",
         "title": "DevFerry: Add Selection to Chat"
+      },
+      {
+        "command": "devferry.addFileToChat",
+        "title": "DevFerry: Add Current File to Chat"
+      },
+      {
+        "command": "devferry.inlineEdit",
+        "title": "DevFerry: Inline Edit"
+      },
+      {
+        "command": "devferry.addComment",
+        "title": "DevFerry: Add Comment"
+      },
+      {
+        "command": "devferry.generateCommitMessage",
+        "title": "DevFerry: Generate Commit Message",
+        "icon": "$(sparkle)"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "devferry.addSelectionToChat",
+          "when": "editorTextFocus && editorHasSelection",
+          "group": "devferry@1"
+        },
+        {
+          "command": "devferry.addFileToChat",
+          "when": "editorTextFocus",
+          "group": "devferry@2"
+        },
+        {
+          "command": "devferry.inlineEdit",
+          "when": "editorTextFocus",
+          "group": "devferry@3"
+        },
+        {
+          "command": "devferry.addComment",
+          "when": "editorTextFocus",
+          "group": "devferry@4"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "devferry.generateCommitMessage",
+          "when": "scmProvider == git",
+          "group": "navigation"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "devferry.addSelectionToChat",
         "key": "ctrl+alt+shift+d",
         "mac": "cmd+alt+shift+d",
         "when": "editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "devferry.inlineEdit",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k",
+        "when": "editorTextFocus"
       }
     ]
   },

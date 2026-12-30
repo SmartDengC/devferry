@@ -28,6 +28,10 @@ export class ProfileStore {
   }
   private async publicView(profile:ProviderProfile):Promise<PublicProviderProfile>{return {...profile,hasKey:Boolean(await this.secrets.get(secretName(profile.id)))};}
   async list(){return Promise.all(this.profiles().map(p=>this.publicView(p)));}
+  async availableProfiles(){
+    const all=await this.list();
+    return all.filter(p=>!(p.hasKey&&/^http:/i.test(p.baseUrl)&&!p.allowInsecureHttpKey));
+  }
   async get(profileId:string){
     const profile=this.profiles().find(p=>p.id===id(profileId));if(!profile)throw Error("Unknown provider");
     const apiKey=(await this.secrets.get(secretName(profile.id)))??"";
