@@ -1,22 +1,4 @@
-import type {SelectionContext} from "@assistant/protocol";
-
-export const MAX_CONTEXT_ITEMS=8;
-export const MAX_CONTEXT_BYTES=128*1024;
-export class ContextLimitError extends Error {
-  constructor(){super("Context limit reached");}
-}
-
-function normalizeContext(item:SelectionContext):SelectionContext {
-  return {
-    path:item.path,
-    text:item.text,
-    ...(item.language!==undefined?{language:item.language}:{})
-  };
-}
-
-function sameContext(a:SelectionContext,b:SelectionContext):boolean {
-  return a.path===b.path&&a.text===b.text&&a.language===b.language;
-}
+import {mergeContexts,normalizeContext,sameContext,type SelectionContext} from "@assistant/protocol";
 
 /** Host-owned, session-scoped draft snapshots; never reads arbitrary paths from the webview. */
 export class ChatContexts {
@@ -26,14 +8,7 @@ export class ChatContexts {
 
   attach(sessionId:string,incoming:SelectionContext[]):SelectionContext[]{
     const previous=this.owner===sessionId?this.items:[];
-    const next=[...previous];
-    for(const raw of incoming){
-      const item=normalizeContext(raw);
-      if(!next.some(existing=>sameContext(existing,item)))next.push(item);
-    }
-    if(next.length>MAX_CONTEXT_ITEMS||Buffer.byteLength(JSON.stringify(next),"utf8")>MAX_CONTEXT_BYTES){
-      throw new ContextLimitError();
-    }
+    const next=mergeContexts(previous,incoming);
     this.owner=sessionId;
     this.items=next;
     return this.snapshot();

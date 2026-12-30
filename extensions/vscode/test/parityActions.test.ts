@@ -1,5 +1,6 @@
 import {describe,it,expect} from "vitest";
-import {ChatContexts,ContextLimitError,MAX_CONTEXT_BYTES,MAX_CONTEXT_ITEMS} from "../src/chatContexts";
+import {ContextLimitError,MAX_CONTEXT_BYTES,MAX_CONTEXT_ITEMS} from "@assistant/protocol";
+import {ChatContexts} from "../src/chatContexts";
 import {extractCodeReplacement,matchesInlineTarget,buildCaretContext,buildInlinePrompt} from "../src/inlineEditLogic";
 import {
   resolveCommentStyle,classifyCommentTarget,resolveCommentPlan,
@@ -25,6 +26,9 @@ describe("ChatContexts (VS Code)",()=>{
     const many=Array.from({length:MAX_CONTEXT_ITEMS+1},(_,i)=>({path:`f${i}.ts`,text:`const v${i}=${i};`}));
     expect(()=>ctx.attach("s3",many)).toThrow(ContextLimitError);
     expect(()=>ctx.attach("s4",[{path:"big.ts",text:"x".repeat(MAX_CONTEXT_BYTES)}])).toThrow(ContextLimitError);
+    expect(ctx.has("s2")).toBe(true);
+    ctx.clear();
+    expect(ctx.has("s2")).toBe(false);
   });
 });
 
@@ -56,6 +60,37 @@ describe("inlineEditLogic",()=>{
 });
 
 describe("addCommentLogic",()=>{
+  it.each([
+    ["export default abstract class Example {}", "class"],
+    ["publicenum Color { Red }", "class"],
+    ["type Example struct {}", "class"],
+    ["type Example =Value", "class"],
+    ["pub(in crate::worker) async fn run()", "method"],
+    ["pub(crate) fn run()", "method"],
+    ["private static Map<String,Foo[]> buildMap()", "method"],
+    ["publicString buildMap()", "method"],
+    ["publicpublic run()", "method"],
+    ["export const callback=async(x)=>x", "line"],
+    ["export const callback=async (x)=>x", "method"],
+    ["const callback = async => async", "method"],
+    ["pub(in crate::worker fn run()", "line"],
+    ["/** comment only */\nconst obj={x:1}", "line"]
+  ])("classifies %s as %s",(source,kind)=>{
+    expect(classifyCommentTarget(source,resolveCommentStyle("sample.ts","typescript"))).toBe(kind);
+  });
+
+  it("scans long minified prefixes, failed declarations and generated previews",()=>{
+    const ts=resolveCommentStyle("sample.ts","typescript");
+    const prefix="public".repeat(30_000);
+    expect(classifyCommentTarget(prefix+"class Example{}",ts)).toBe("class");
+    expect(classifyCommentTarget(prefix+"function run(){}",ts)).toBe("method");
+    expect(classifyCommentTarget(prefix+" const x=1;",ts)).toBe("line");
+    expect(classifyCommentTarget("pub("+"a".repeat(180_000),ts)).toBe("line");
+    expect(classifyCommentTarget("export"+" ".repeat(180_000)+"const a=1",ts)).toBe("line");
+    const plan=resolveCommentPlan("const x=1",0,0,"sample.ts","typescript");
+    expect(formatCommentPreview(plan,"// hi"+"\n".repeat(180_000))).toBe("// hi\nconst x=1");
+  });
+
   it("resolves multi-language styles and classifies class/method/line",()=>{
     const ts=resolveCommentStyle("app.ts","typescript");
     expect(ts.docStyle).toBe("c-doc");

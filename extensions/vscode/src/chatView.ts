@@ -4,7 +4,7 @@ import {HostBridge} from "./hostBridge";
 import {HistoryStore,ProfileStore,projectKey} from "./storage";
 import {currentFile,currentSelection} from "./context";
 import {renderChatHtml} from "./chatViewHtml";
-import type {SelectionContext} from "@assistant/protocol";
+import {ContextLimitError,mergeContexts,type SelectionContext} from "@assistant/protocol";
 
 export class ChatView implements vscode.WebviewViewProvider,vscode.Disposable {
   private view?:vscode.WebviewView;
@@ -14,23 +14,33 @@ export class ChatView implements vscode.WebviewViewProvider,vscode.Disposable {
   private pendingSelections:SelectionContext[]=[];
   private readonly workspaceChange:vscode.Disposable;
   constructor(private readonly context:vscode.ExtensionContext){
-    this.workspaceChange=vscode.workspace.onDidChangeWorkspaceFolders(()=>{if(this.view)void this.mount(this.view);});
+    this.workspaceChange=vscode.workspace.onDidChangeWorkspaceFolders(()=>{
+      this.pendingSelections=[];
+      if(this.view)void this.mount(this.view);
+    });
   }
   get hasRoundTrip(){return this.initialized;}
   async addSelectionToChat(){
     const selection=currentSelection();
     if(!selection)return;
-    this.pendingSelections.push(selection);
-    await vscode.commands.executeCommand("devferry.chat.focus");
-    await this.notifySelection();
+    await this.enqueueSelection(selection);
   }
   async addFileToChat(){
-    const file=currentFile();
+    const file=await currentFile();
     if(!file){
       void vscode.window.showInformationMessage("DevFerry：当前没有可添加的项目文本文件（或文件超过 128 KiB）。");
       return;
     }
-    this.pendingSelections.push(file);
+    await this.enqueueSelection(file);
+  }
+  private async enqueueSelection(item:SelectionContext){
+    try{
+      this.pendingSelections=mergeContexts(this.pendingSelections,[item]);
+    }catch(error){
+      if(!(error instanceof ContextLimitError))throw error;
+      void vscode.window.showInformationMessage("DevFerry：待添加的上下文最多 8 项，总计 128 KiB。");
+      return;
+    }
     await vscode.commands.executeCommand("devferry.chat.focus");
     await this.notifySelection();
   }
@@ -76,5 +86,5 @@ export class ChatView implements vscode.WebviewViewProvider,vscode.Disposable {
       if(this.bridge===bridge)view.webview.html=renderChatHtml(template,randomBytes(18).toString("hex"),view.webview.cspSource,path=>view.webview.asWebviewUri(vscode.Uri.joinPath(root,...path.split("/"))).toString());
     }catch{if(this.bridge===bridge)view.webview.html="<html><body>DevFerry UI assets missing. Rebuild the extension.</body></html>";}
   }
-  dispose(){this.workspaceChange.dispose();this.close();this.view=undefined;}
+  dispose(){this.workspaceChange.dispose();this.close();this.view=undefined;this.pendingSelections=[];}
 }

@@ -17,7 +17,7 @@ export function cleanCommitMessage(raw:string):string {
 
 export function trimUnifiedDiff(raw:string,maxLines=MAX_FILE_LINES):string {
   if(!raw.trim())return "";
-  const lines=raw.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");
+  const lines=raw.replaceAll("\r\n","\n").replaceAll("\r","\n").split("\n");
   if(lines.length<=maxLines)return lines.join("\n");
   return `${lines.slice(0,maxLines).join("\n")}\n... (${lines.length-maxLines} more lines)`;
 }

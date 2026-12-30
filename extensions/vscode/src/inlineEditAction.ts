@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import {basename} from "node:path";
 import {ChatController} from "@assistant/core";
-import {actionPage,startOneShot} from "./actionShared";
+import {actionPage,escapeHtml,startOneShot} from "./actionShared";
 import {
   buildCaretContext,buildInlinePrompt,extractCodeReplacement,inlineErrorMessage,
   inlineReplacementHint,matchesInlineTarget,type InlineMode
@@ -20,10 +20,6 @@ class InlinePreviewProvider implements vscode.TextDocumentContentProvider {
   dispose(){this.contents.clear();this.emitter.dispose();}
 }
 
-function escapeHtml(text:string):string {
-  return text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-}
-
 function formatStatusPath(doc:vscode.TextDocument):string {
   const folder=vscode.workspace.getWorkspaceFolder(doc.uri);
   return folder?vscode.workspace.asRelativePath(doc.uri,false):basename(doc.uri.path)||"untitled";
@@ -38,7 +34,7 @@ export class InlineEditFeature implements vscode.Disposable {
     this.providerRegistration=vscode.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME,this.previewProvider);
   }
 
-  async open(){
+  open(){
     const editor=vscode.window.activeTextEditor;
     if(!editor||(editor.document.uri.scheme!=="file"&&editor.document.uri.scheme!=="untitled")){
       void vscode.window.showInformationMessage("DevFerry：请先打开一个代码文件。");
@@ -261,7 +257,12 @@ vscode.postMessage({type:"ready"});`
     const subscription=panel.webview.onDidReceiveMessage(async(msg:Record<string,unknown>)=>{
       switch(msg.type){
         case "ready":await sendModels();break;
-        case "start":await start(String(msg.profileId??""),msg.mode==="edit"?"edit":"ask",String(msg.instruction??""));break;
+        case "start":{
+          const profileId=typeof msg.profileId==="string"?msg.profileId:"";
+          const instruction=typeof msg.instruction==="string"?msg.instruction:"";
+          await start(profileId,msg.mode==="edit"?"edit":"ask",instruction);
+          break;
+        }
         case "stop":stop();break;
         case "preview":await preview();break;
         case "apply":await apply();break;

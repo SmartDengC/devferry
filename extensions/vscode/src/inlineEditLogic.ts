@@ -13,10 +13,6 @@ interface CodeFence {
   suffix:string;
 }
 
-function canOpen(fence:CodeFence):boolean {
-  return fence.marker==="~"||!fence.suffix.includes("`");
-}
-
 function closes(open:CodeFence,candidate:CodeFence):boolean {
   return candidate.marker===open.marker&&candidate.width>=open.width&&candidate.suffix.trim()==="";
 }
@@ -30,6 +26,12 @@ function readFence(line:string):CodeFence|null {
   let end=first+1;
   while(end<line.length&&line[end]===marker)end++;
   return end-first>=3?{marker,width:end-first,suffix:line.slice(end)}:null;
+}
+
+function openingFence(line:string):CodeFence|null {
+  const fence=readFence(line);
+  if(fence&&(fence.marker==="~"||!fence.suffix.includes("`")))return fence;
+  return null;
 }
 
 const LANGUAGE_ALIASES:readonly (readonly string[])[]=[
@@ -60,36 +62,33 @@ function looksLikePatch(lines:string[]):boolean {
     (lines.some(line=>line.startsWith("--- "))&&lines.some(line=>line.startsWith("+++ ")));
 }
 
+function readReplacementBlock(normalized:string,language:string):InlineReplacement {
+  const lines=normalized.split("\n");
+  const start=lines.findIndex(openingFence);
+  const open=openingFence(lines[start]??"");
+  if(!open)return {ok:false,reason:"NOT_FENCED"};
+  if(!matchesFenceLanguage(open.suffix,language))return {ok:false,reason:"WRONG_LANGUAGE"};
+  const end=lines.findIndex((line,index)=>{
+    if(index<=start)return false;
+    const fence=readFence(line);
+    return fence!==null&&closes(open,fence);
+  });
+  if(end===-1)return {ok:false,reason:"UNCLOSED_BLOCK"};
+  const after=lines.slice(end+1);
+  if(after.some(openingFence))return {ok:false,reason:"MULTIPLE_BLOCKS"};
+  if(after.some(line=>line.trim())||lines.slice(0,start).some(line=>line.trim()))return {ok:false,reason:"OUTSIDE_TEXT"};
+  return {ok:true,value:lines.slice(start+1,end).join("\n")};
+}
+
 export function extractCodeReplacement(raw:string,mode:InlineMode,reason:string,language:string):InlineReplacement {
   if(mode!=="edit")return {ok:false,reason:"ASK_MODE"};
   if(reason!=="stop")return {ok:false,reason:"INCOMPLETE"};
   if(!raw.trim())return {ok:false,reason:"EMPTY"};
-  const normalized=raw.replace(/\r\n/g,"\n").replace(/\r/g,"\n");
-  let open:CodeFence|null=null;
-  let block:string|null=null;
-  let outsideText=false;
-  const lines:string[]=[];
-  for(const line of normalized.split("\n")){
-    const fence=readFence(line);
-    if(!open&&fence&&canOpen(fence)){
-      if(block!==null)return {ok:false,reason:"MULTIPLE_BLOCKS"};
-      if(!matchesFenceLanguage(fence.suffix,language))return {ok:false,reason:"WRONG_LANGUAGE"};
-      open=fence;
-    }else if(open&&fence&&closes(open,fence)){
-      block=lines.join("\n");
-      open=null;
-    }else if(open){
-      lines.push(line);
-    }else if(line.trim()){
-      outsideText=true;
-    }
-  }
-  if(open)return {ok:false,reason:"UNCLOSED_BLOCK"};
-  if(block===null)return {ok:false,reason:"NOT_FENCED"};
-  if(outsideText)return {ok:false,reason:"OUTSIDE_TEXT"};
-  if(looksLikePatch(lines))return {ok:false,reason:"WRONG_LANGUAGE"};
-  if(!block.trim())return {ok:false,reason:"EMPTY"};
-  return {ok:true,value:block};
+  const block=readReplacementBlock(raw.replaceAll("\r\n","\n").replaceAll("\r","\n"),language);
+  if(!block.ok)return block;
+  if(looksLikePatch(block.value.split("\n")))return {ok:false,reason:"WRONG_LANGUAGE"};
+  if(!block.value.trim())return {ok:false,reason:"EMPTY"};
+  return block;
 }
 
 export function matchesInlineSelection(documentText:string,start:number,end:number,original:string):boolean {
@@ -105,7 +104,7 @@ export function matchesInlineTarget(
 
 /** Captures surrounding context around the caret when there is no active selection. */
 export function buildCaretContext(documentText:string,offset:number,radius=12,maxLine=800):string {
-  const lines=documentText.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");
+  const lines=documentText.replaceAll("\r\n","\n").replaceAll("\r","\n").split("\n");
   let cursor=0;
   let lineIndex=0;
   for(let i=0;i<lines.length;i++){

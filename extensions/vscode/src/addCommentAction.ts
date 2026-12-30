@@ -1,16 +1,13 @@
 import * as vscode from "vscode";
 import {basename} from "node:path";
 import {ChatController} from "@assistant/core";
-import {actionPage,startOneShot} from "./actionShared";
+import {actionPage,escapeHtml,startOneShot} from "./actionShared";
+import {inlineErrorMessage} from "./inlineEditLogic";
 import {
   buildCommentPrompt,commentKindDisplayName,commentUnavailableHint,extractCommentText,
   formatCommentBadge,formatCommentPreview,resolveCommentPlan,type CommentPlan,type CommentTargetKind
 } from "./addCommentLogic";
 import {InsecureProviderError,ProfileStore} from "./storage";
-
-function escapeHtml(text:string):string {
-  return text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-}
 
 function formatStatusPath(doc:vscode.TextDocument):string {
   const folder=vscode.workspace.getWorkspaceFolder(doc.uri);
@@ -21,7 +18,7 @@ export class AddCommentFeature implements vscode.Disposable {
   private readonly activeCancels=new Set<()=>void>();
   constructor(private readonly context:vscode.ExtensionContext){}
 
-  async open(){
+  open(){
     const editor=vscode.window.activeTextEditor;
     if(!editor||(editor.document.uri.scheme!=="file"&&editor.document.uri.scheme!=="untitled")){
       void vscode.window.showInformationMessage("DevFerry：请先打开一个代码文件。");
@@ -132,10 +129,7 @@ export class AddCommentFeature implements vscode.Disposable {
         },
         onError:category=>{
           clearActive();
-          const message=category==="auth"?"认证失败，请检查 API Key"
-            :category==="rate_limit"?"供应商限流，请稍后重试"
-            :category==="timeout"?"请求超时"
-            :category==="network"?"网络错误":"请求失败";
+          const message=inlineErrorMessage(category);
           post({type:"state",generating:false,canApply:false,canCopy:Boolean(rawOutput),status:message,isError:true});
         }
       });
@@ -252,13 +246,14 @@ vscode.postMessage({type:"ready"});`
     );
 
     const subscription=panel.webview.onDidReceiveMessage(async(msg:Record<string,unknown>)=>{
+      const profileId=typeof msg.profileId==="string"?msg.profileId:"";
       switch(msg.type){
         case "ready":await sendModels();break;
-        case "regen":await generate(String(msg.profileId??""),currentPlan);break;
+        case "regen":await generate(profileId,currentPlan);break;
         case "replan":{
           const rawKind=msg.kind;
           const kind:CommentTargetKind=rawKind==="class"||rawKind==="method"||rawKind==="line"?rawKind:"auto";
-          await rebuildAndGenerate(String(msg.profileId??""),kind);
+          await rebuildAndGenerate(profileId,kind);
           break;
         }
         case "stop":stop();break;

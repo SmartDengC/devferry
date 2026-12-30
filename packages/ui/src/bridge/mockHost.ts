@@ -1,4 +1,5 @@
 import {
+  ContextLimitError,mergeContexts,sameContext,
   type ChatEvent,type ChatTerminal,type ChatStatusResult,type ErrorCategory,type ChatStartPayload,type ChatRegeneratePayload,type HostMethod,
   type ProviderProfile,type PublicProviderProfile,type RequestEnvelope,
   type ResponseEnvelope,type SelectionContext,type SessionSnapshot,type SettingsSavePayload
@@ -12,6 +13,8 @@ interface MockOptions {
   clipboard?:(text:string)=>Promise<void>;
   /** Testing/diagnostics only, sanitized before callback. */
   onRequest?:(method:HostMethod,payload:unknown)=>void;
+  /** Injects editor snapshots for a simulated selection, file, or shortcut. */
+  captureContext?:(source:"selection"|"file"|"shortcut")=>SelectionContext[];
 }
 class InsecureMockProvider extends Error {}
 
@@ -135,6 +138,7 @@ export function createMockHost(options:MockOptions={}) {
     }else{
       appendPrompt(s,p as ChatStartPayload);
     }
+    contextOwner="";contexts=[];
     const run:Active={requestId,sessionId:s.id,index:0,text:"",parts:[
       "**流式响应演示**\n\n","正在通过共享 Chat 界面接收模拟数据。\n\n",
       "这是本地 Mock Host，不会调用真实模型。\n\n",
@@ -153,11 +157,16 @@ export function createMockHost(options:MockOptions={}) {
   }
   function appendPrompt(session:SessionSnapshot,start:ChatStartPayload) {
     const prompt=text(start.prompt);
+    const messageId=text(start.userMessageId);
+    if(session.messages.some(message=>message.id===messageId))throw new Error("Duplicate message");
+    if(start.contexts!==undefined&&start.selection!==undefined)throw new Error("Cannot combine selection and contexts");
+    const hasContexts=contextOwner===session.id&&contexts.length>0;
     let content=prompt;
-    if(start.contexts){
-      if(contextOwner!==session.id||JSON.stringify(start.contexts)!==JSON.stringify(contexts))throw new Error("Invalid contexts");
+    if(start.contexts!==undefined){
+      if(!hasContexts||JSON.stringify(start.contexts)!==JSON.stringify(contexts))throw new Error("Invalid contexts");
       content="Explicitly attached code snapshots:\n"+contexts.map(c=>JSON.stringify(c)).join("\n")+"\n\nUser question:\n"+prompt;
-      contextOwner="";contexts=[];
+    }else if(hasContexts){
+      throw new Error("Contexts were not supplied");
     }else if(start.selection){
       const selection=object(start.selection);
       const path=text(selection.path);
@@ -165,7 +174,7 @@ export function createMockHost(options:MockOptions={}) {
       content=`Selected code ${JSON.stringify(context)}:\n${text(selection.text)}\n\nUser question:\n${prompt}`;
     }
     if(!session.messages.length&&session.title==="新会话")session.title=prompt.trim().slice(0,40);
-    session.messages.push({id:text(start.userMessageId),role:"user",content});
+    session.messages.push({id:messageId,role:"user",content});
   }
   async function handle(message:RequestEnvelope) {
     const payload=message.payload??{};
@@ -213,15 +222,23 @@ export function createMockHost(options:MockOptions={}) {
         }
         case "context.getSelection":result={...MOCK_SELECTION};break;
         case "context.attach":{
-          const p=object(payload);const sid=text(p.sessionId);
-          const item=p.source==="file"?{path:"demo/Current.java",text:"class Current {}",language:"JAVA"}:{...MOCK_SELECTION};
-          if(contextOwner!==sid){contextOwner=sid;contexts=[];}
-          if(!contexts.some(c=>JSON.stringify(c)===JSON.stringify(item)))contexts=[...contexts,item];
-          result={contexts:[...contexts],added:true};break;
+          const p=object(payload),sid=current(p.sessionId).id;
+          if(active.has(sid))throw new Error("Active session");
+          const source=p.source;
+          if(source!=="selection"&&source!=="file"&&source!=="shortcut")throw new Error("Unknown context source");
+          const captured=options.captureContext?.(source)??[
+            source==="file"?{path:"demo/Current.java",text:"class Current {}",language:"JAVA"}:MOCK_SELECTION
+          ];
+          contexts=mergeContexts(contextOwner===sid?contexts:[],captured);
+          contextOwner=sid;
+          result={contexts:contexts.map(item=>({...item})),added:captured.length>0};break;
         }
         case "context.detach":{
-          const p=object(payload);if(p.sessionId!==contextOwner)throw new Error("Invalid context owner");
-          contexts=contexts.filter(c=>JSON.stringify(c)!==JSON.stringify(p.context));result=[...contexts];break;
+          const p=object(payload),sid=current(p.sessionId).id;
+          if(sid!==contextOwner||active.has(sid))throw new Error("Invalid context owner");
+          const target=p.context as SelectionContext|undefined;
+          if(!target||!contexts.some(item=>sameContext(item,target)))throw new Error("Unknown context item");
+          contexts=contexts.filter(item=>!sameContext(item,target));result=contexts.map(item=>({...item}));break;
         }
         case "context.clear":contextOwner="";contexts=[];result={ok:true};break;
         case "clipboard.copy":{
@@ -238,7 +255,9 @@ export function createMockHost(options:MockOptions={}) {
         const p=object(payload);
         if(typeof p.requestId==="string"&&typeof p.sessionId==="string"&&!outcomes.has(p.requestId))outcomes.set(p.requestId,{sessionId:p.sessionId,result:{status:"rejected"}});
       }
-      const code=error instanceof InsecureMockProvider?"KEY_REQUIRES_HTTPS":"Mock host rejected request";
+      let code="Mock host rejected request";
+      if(error instanceof InsecureMockProvider)code="KEY_REQUIRES_HTTPS";
+      else if(error instanceof ContextLimitError)code="CONTEXT_LIMIT";
       const reply:ResponseEnvelope={version:1,id:message.id,ok:false,error:code};emit(reply);
     }
   }

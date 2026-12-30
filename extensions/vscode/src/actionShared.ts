@@ -18,7 +18,11 @@ export function startOneShot(req:OneShotRequest):()=>void {
   const requestId=randomUUID();
   const sessionId=randomUUID();
   let ended=false;
-  const finish=(fn:()=>void)=>{if(ended)return;ended=true;fn();};
+  const finish=(fn:()=>void)=>{
+    if(ended)return;
+    ended=true;
+    fn();
+  };
   void req.controller.start({
     requestId,
     sessionId,
@@ -40,6 +44,10 @@ export function startOneShot(req:OneShotRequest):()=>void {
 
 export function createNonce():string {
   return randomBytes(16).toString("hex");
+}
+
+export function escapeHtml(text:string):string {
+  return text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 }
 
 export function actionCss():string {

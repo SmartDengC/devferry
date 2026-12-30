@@ -1,5 +1,5 @@
 import { useEffect,useLayoutEffect,useReducer,useRef,useState,type FormEvent,type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { parseEnvelope,type ChatEvent,type ChatStatusResult,type ChatStartPayload,type ChatRegeneratePayload,type PublicProviderProfile,type SelectionContext,type SessionSummary } from "@assistant/protocol";
+import { contextByteLength,MAX_CONTEXT_BYTES,MAX_CONTEXT_ITEMS,parseEnvelope,type ChatEvent,type ChatStatusResult,type ChatStartPayload,type ChatRegeneratePayload,type PublicProviderProfile,type SelectionContext,type SessionSummary } from "@assistant/protocol";
 import { BridgeRequestError,newId,type UiBridge } from "../bridge/client";
 import { publicProfiles,sessionList,sessionSnapshot } from "../bridge/publicViews";
 import { chatReducer,emptyChat,type Turn } from "./state";
@@ -494,7 +494,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
               {(turn?.inputTokens!==undefined||turn?.outputTokens!==undefined)&&<span className="muted-text">输入 {turn.inputTokens??"—"} · 输出 {turn.outputTokens??"—"} token</span>}
             </output>
             {ideaContext&&contexts.length>0&&<section aria-label="聊天上下文" className="context-list">
-              <div className="context-summary"><span>已附加 {contexts.length}/8 项 · {Math.ceil(new TextEncoder().encode(JSON.stringify(contexts)).length/1024)} / 128 KiB</span><button type="button" disabled={busy||loading} onClick={()=>void clearContexts()}>清空上下文</button></div>
+              <div className="context-summary"><span>已附加 {contexts.length}/{MAX_CONTEXT_ITEMS} 项 · {Math.ceil(contextByteLength(contexts)/1024)} / {MAX_CONTEXT_BYTES/1024} KiB</span><button type="button" disabled={busy||loading} onClick={()=>void clearContexts()}>清空上下文</button></div>
               {contexts.map((item,index)=><div className="selection-card" key={index}><div><strong title={item.path}>{item.path}</strong><button type="button" className="quiet" disabled={busy||loading} onClick={()=>void detachContext(item)} aria-label={`移除 ${item.path}`}>移除</button></div><pre>{item.text}</pre></div>)}
               <p className="muted-text">仅发送预览的快照；已发送内容会随本会话历史继续发送。</p>
             </section>}

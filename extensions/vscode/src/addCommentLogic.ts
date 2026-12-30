@@ -64,34 +64,38 @@ export function formatCommentBadge(plan:CommentPlan):string {
   return `${commentKindDisplayName(plan.effectiveKind)} · ${range}${plan.annotationsIncluded?"（含注解上方）":""}`;
 }
 
+const COMMENT_STYLES:{names:string[];style:CommentStyle}[]=[
+  {names:["kt","kts","kotlin"],style:{languageLabel:"Kotlin",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"}},
+  {names:["java"],style:{languageLabel:"Java",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"}},
+  {names:["ts","tsx","mts","cts","typescript","typescriptreact"],style:{languageLabel:"TypeScript",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"}},
+  {names:["js","jsx","mjs","cjs","javascript","javascriptreact","ecmascript"],style:{languageLabel:"JavaScript",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"}},
+  {names:["go","golang"],style:{languageLabel:"Go",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"none"}},
+  {names:["rs","rust"],style:{languageLabel:"Rust",docStyle:"triple-slash",linePrefix:"// ",annotationStyle:"hash-bracket"}},
+  {names:["cs","csharp","c#"],style:{languageLabel:"C#",docStyle:"triple-slash-xml",linePrefix:"// ",annotationStyle:"bracket"}},
+  {names:["py","pyi","python"],style:{languageLabel:"Python",docStyle:"python-docstring",linePrefix:"# ",annotationStyle:"at"}},
+  {names:["c","h"],style:{languageLabel:"C",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"none"}},
+  {names:["cc","cpp","cxx","hpp","hh","hxx","c++"],style:{languageLabel:"C++",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"none"}},
+  {names:["swift"],style:{languageLabel:"Swift",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"}},
+  {names:["scala","sc"],style:{languageLabel:"Scala",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"}},
+  {names:["groovy","gradle"],style:{languageLabel:"Groovy",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"}},
+  {names:["php"],style:{languageLabel:"PHP",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"hash-bracket"}},
+  {names:["rb","ruby"],style:{languageLabel:"Ruby",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"}},
+  {names:["sh","bash","zsh","shell","shellscript","makefile","mk"],style:{languageLabel:"Shell",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"}},
+  {names:["yaml","yml"],style:{languageLabel:"YAML",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"}},
+  {names:["toml"],style:{languageLabel:"TOML",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"}},
+  {names:["sql"],style:{languageLabel:"SQL",docStyle:"dash-line",linePrefix:"-- ",annotationStyle:"none"}},
+  {names:["lua"],style:{languageLabel:"Lua",docStyle:"dash-line",linePrefix:"-- ",annotationStyle:"none"}},
+  {names:["html","htm","xml","svg","vue","svelte"],style:{languageLabel:"HTML/XML",docStyle:"html-comment",linePrefix:null,annotationStyle:"none"}},
+  {names:["css","scss","less"],style:{languageLabel:"CSS",docStyle:"block-only",linePrefix:null,annotationStyle:"none"}},
+];
+
 export function resolveCommentStyle(fileName:string,languageId:string):CommentStyle {
   const dot=fileName.lastIndexOf(".");
   const ext=dot>=0?fileName.slice(dot+1).toLowerCase():"";
   const ft=languageId.toLowerCase();
   const key=ext||ft;
-  const has=(...items:string[])=>items.includes(key)||items.includes(ft);
-  if(has("kt","kts","kotlin"))return {languageLabel:"Kotlin",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"};
-  if(has("java"))return {languageLabel:"Java",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"};
-  if(has("ts","tsx","mts","cts","typescript","typescriptreact"))return {languageLabel:"TypeScript",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"};
-  if(has("js","jsx","mjs","cjs","javascript","javascriptreact","ecmascript"))return {languageLabel:"JavaScript",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"};
-  if(has("go","golang"))return {languageLabel:"Go",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"none"};
-  if(has("rs","rust"))return {languageLabel:"Rust",docStyle:"triple-slash",linePrefix:"// ",annotationStyle:"hash-bracket"};
-  if(has("cs","csharp","c#"))return {languageLabel:"C#",docStyle:"triple-slash-xml",linePrefix:"// ",annotationStyle:"bracket"};
-  if(has("py","pyi","python"))return {languageLabel:"Python",docStyle:"python-docstring",linePrefix:"# ",annotationStyle:"at"};
-  if(has("c","h"))return {languageLabel:"C",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"none"};
-  if(has("cc","cpp","cxx","hpp","hh","hxx","c++"))return {languageLabel:"C++",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"none"};
-  if(has("swift"))return {languageLabel:"Swift",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"};
-  if(has("scala","sc"))return {languageLabel:"Scala",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"};
-  if(has("groovy","gradle"))return {languageLabel:"Groovy",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"at"};
-  if(has("php"))return {languageLabel:"PHP",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"hash-bracket"};
-  if(has("rb","ruby"))return {languageLabel:"Ruby",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"};
-  if(has("sh","bash","zsh","shell","shellscript","makefile","mk"))return {languageLabel:"Shell",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"};
-  if(has("yaml","yml"))return {languageLabel:"YAML",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"};
-  if(has("toml"))return {languageLabel:"TOML",docStyle:"hash-line",linePrefix:"# ",annotationStyle:"none"};
-  if(has("sql"))return {languageLabel:"SQL",docStyle:"dash-line",linePrefix:"-- ",annotationStyle:"none"};
-  if(has("lua"))return {languageLabel:"Lua",docStyle:"dash-line",linePrefix:"-- ",annotationStyle:"none"};
-  if(has("html","htm","xml","svg","vue","svelte"))return {languageLabel:"HTML/XML",docStyle:"html-comment",linePrefix:null,annotationStyle:"none"};
-  if(has("css","scss","less"))return {languageLabel:"CSS",docStyle:"block-only",linePrefix:null,annotationStyle:"none"};
+  const match=COMMENT_STYLES.find(({names})=>names.includes(key)||names.includes(ft));
+  if(match)return {...match.style};
   return {languageLabel:languageId||"Code",docStyle:"c-doc",linePrefix:"// ",annotationStyle:"none"};
 }
 
@@ -105,24 +109,77 @@ function isAnnotationLine(trimmed:string,style:CommentAnnotationStyle):boolean {
   }
 }
 
-const CLASS_PATTERNS=[
-  /^(?:export\s+)?(?:default\s+)?(?:public|private|protected|internal|abstract|final|sealed|open|data|value|enum|static|declare|\s)*(?:class|interface|object|record|struct|enum|trait|protocol|type\s+\w+\s*=)\b/,
-  /^type\s+[A-Za-z_]\w*\s+(?:struct|interface)\b/
-];
+const exportDefault=/^(?:export\s+)?(?:default\s+)?/;
+const whitespace=/\s+/y;
+const classModifiers=["public","private","protected","internal","abstract","final","sealed","open","data","value","enum","static","declare"];
+const classDeclaration=/(?:class|interface|object|record|struct|enum|trait|protocol)\b|type\s+\w+\s*=\b/y;
+const functionModifiers=["public","private","protected","internal","static","final","abstract","override","open","suspend","inline","operator","infix","tailrec","external","async","virtual","new","unsafe","pub"];
+const functionDeclaration=/(?:fun|func|function|def|fn|sub)\s+[A-Za-z_]/y;
+const typedModifiers=["public","private","protected","internal","static","final","abstract","override","async","synchronized","virtual","native"];
+const typeName=/[\w<>,[\].?]+/y;
+const typedMethodName=/\s+[A-Za-z_]\w*\s*\(/y;
+const goTypeDeclaration=/^type\s+[A-Za-z_]\w*\s+(?:struct|interface)\b/;
+const arrowAssignment=/^(?:const|let|var)\s+[A-Za-z_]\w*\s*=\s*/;
+const arrowFunction=/^(?:async\s+)?(?:\([^)]*\)|[A-Za-z_]\w*)\s*=>/;
 
-const METHOD_PATTERNS=[
-  /^(?:export\s+)?(?:default\s+)?(?:public|private|protected|internal|static|final|abstract|override|open|suspend|inline|operator|infix|tailrec|external|async|virtual|new|unsafe|pub(?:\([^)]*\))?|\s)*(?:fun|func|function|def|fn|sub)\s+[A-Za-z_]/,
-  /^(?:public|private|protected|internal|static|final|abstract|override|async|synchronized|virtual|native|\s)+[\w<>,[\].?]+\s+[A-Za-z_]\w*\s*\(/,
-  /^(?:export\s+)?(?:const|let|var)\s+[A-Za-z_]\w*\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_]\w*)\s*=>/
-];
+function tokenEnd(pattern:RegExp,line:string,offset:number):number {
+  pattern.lastIndex=offset;
+  return pattern.test(line)?pattern.lastIndex:offset;
+}
+
+function modifierEnd(line:string,offset:number,modifiers:readonly string[]):number {
+  const word=modifiers.find(modifier=>line.startsWith(modifier,offset));
+  if(!word)return tokenEnd(whitespace,line,offset);
+  const end=offset+word.length;
+  if(word!=="pub"||line[end]!=="(")return end;
+  const close=line.indexOf(")",end+1);
+  return close===-1?end:close+1;
+}
+
+function hasDeclaration(line:string,start:number,modifiers:readonly string[],declaration:RegExp):boolean {
+  let offset=start;
+  while(offset<line.length){
+    // Check the declaration first because "enum" can also be a modifier.
+    if(tokenEnd(declaration,line,offset)>offset)return true;
+    const end=modifierEnd(line,offset,modifiers);
+    if(end===offset)return false;
+    offset=end;
+  }
+  return false;
+}
+
+function hasTypedMethod(line:string):boolean {
+  let offset=0;
+  let typeEnd=0;
+  while(offset<line.length){
+    const end=modifierEnd(line,offset,typedModifiers);
+    if(end===offset)return false;
+    offset=end;
+    // Adjacent modifiers can end inside the same type token. Its suffix only
+    // needs to be checked once, even on a long minified line.
+    if(offset<typeEnd)continue;
+    typeEnd=tokenEnd(typeName,line,offset);
+    if(typeEnd>offset&&tokenEnd(typedMethodName,line,typeEnd)>typeEnd)return true;
+  }
+  return false;
+}
+
+function hasArrowFunction(line:string):boolean {
+  const assignment=arrowAssignment.exec(line);
+  if(!assignment)return false;
+  return arrowFunction.test(line.slice(assignment[0].length));
+}
 
 export function classifyCommentTarget(text:string,style:CommentStyle):Exclude<CommentTargetKind,"auto"> {
   const firstCodeLine=text.split(/\r?\n/)
     .map(line=>line.trim())
     .find(line=>line&&!isAnnotationLine(line,style.annotationStyle)&&!line.startsWith("//")&&!line.startsWith("#")&&!line.startsWith("/*")&&!line.startsWith("*"));
   if(!firstCodeLine)return "line";
-  if(CLASS_PATTERNS.some(re=>re.test(firstCodeLine)))return "class";
-  if(METHOD_PATTERNS.some(re=>re.test(firstCodeLine)))return "method";
+  const start=exportDefault.exec(firstCodeLine)?.[0].length??0;
+  if(hasDeclaration(firstCodeLine,start,classModifiers,classDeclaration)||goTypeDeclaration.test(firstCodeLine))return "class";
+  if(hasDeclaration(firstCodeLine,start,functionModifiers,functionDeclaration)||hasTypedMethod(firstCodeLine))return "method";
+  const afterExport=firstCodeLine.replace(/^export\s+/,"");
+  if(hasArrowFunction(afterExport))return "method";
   return "line";
 }
 
@@ -183,6 +240,25 @@ function findPythonBodyPlacement(lines:DocLine[],startLine:number):{
   return {insertLine:colonLine+1,insertOffset:lines[colonLine].end,indent:sigIndent+"    ",needsLeadingNewline:true};
 }
 
+function commentInsertion(lines:DocLine[],startLine:number,endLine:number,style:CommentStyle,kind:CommentPlan["effectiveKind"]){
+  let insertLine=startLine;
+  if(kind!=="line"){
+    while(insertLine>0&&isAnnotationLine(lines[insertLine-1].text.trim(),style.annotationStyle)){
+      insertLine--;
+    }
+    if(style.docStyle==="python-docstring"){
+      let defLine=startLine;
+      while(defLine<=endLine&&isAnnotationLine(lines[defLine].text.trim(),style.annotationStyle))defLine++;
+      const body=findPythonBodyPlacement(lines,defLine);
+      if(body)return {...body,placement:"after-line" as const,annotationsIncluded:insertLine<startLine};
+    }
+  }
+  return {
+    insertLine,insertOffset:lines[insertLine].start,indent:leadingIndent(lines[insertLine].text),
+    placement:"before-line" as const,needsLeadingNewline:false,annotationsIncluded:insertLine<startLine
+  };
+}
+
 export function resolveCommentPlan(
   documentText:string,
   selectionStart:number,
@@ -203,33 +279,8 @@ export function resolveCommentPlan(
   const detectedKind=classifyCommentTarget(fullLinesText,style);
   const effectiveKind=requestedKind==="auto"?detectedKind:requestedKind;
 
-  let insertLine=startLine;
-  let annotationsIncluded=false;
-  if((effectiveKind==="class"||effectiveKind==="method")&&style.annotationStyle!=="none"){
-    while(insertLine>0&&isAnnotationLine(lines[insertLine-1].text.trim(),style.annotationStyle)){
-      insertLine--;
-      annotationsIncluded=true;
-    }
-  }
-
-  let placement:CommentPlacement="before-line";
-  let insertOffset=lines[insertLine].start;
-  let indent=leadingIndent(lines[insertLine].text);
-  let needsLeadingNewline=false;
-
-  const usesDocstring=style.docStyle==="python-docstring"&&(effectiveKind==="class"||effectiveKind==="method");
-  if(usesDocstring){
-    let defLine=startLine;
-    while(defLine<=endLine&&isAnnotationLine(lines[defLine].text.trim(),style.annotationStyle))defLine++;
-    const body=findPythonBodyPlacement(lines,defLine);
-    if(body){
-      placement="after-line";
-      insertLine=body.insertLine;
-      insertOffset=body.insertOffset;
-      indent=body.indent;
-      needsLeadingNewline=body.needsLeadingNewline;
-    }
-  }
+  const insertion=commentInsertion(lines,startLine,endLine,style,effectiveKind);
+  const {insertLine,placement}=insertion;
 
   const effectiveDocStyle:CommentDocStyle=
     style.docStyle==="python-docstring"&&placement==="before-line"?"hash-line":style.docStyle;
@@ -250,23 +301,28 @@ export function resolveCommentPlan(
 
   return {
     fileName,style,effectiveDocStyle,detectedKind,effectiveKind,
-    targetStartLine:startLine,targetEndLine:endLine,insertLine,insertOffset,
-    placement,needsLeadingNewline,anchorStartOffset,anchorEndOffset,
-    indent,targetText,anchorPreviewText,nearbyContext:ctxLines.join("\n"),annotationsIncluded
+    targetStartLine:startLine,targetEndLine:endLine,...insertion,
+    anchorStartOffset,anchorEndOffset,targetText,anchorPreviewText,nearbyContext:ctxLines.join("\n")
   };
 }
 
+const COMMENT_PROMPTS={
+  class:{
+    label:"class / type declaration",
+    focus:"Focus on the class/type responsibility and key invariants."
+  },
+  method:{
+    label:"method / function declaration",
+    focus:"Focus on what the method does, and document meaningful parameters, return value, and exceptions when applicable."
+  },
+  line:{
+    label:"single line or code block",
+    focus:"Keep it brief (1–2 lines), explaining what or why without verbose docblock templates."
+  }
+};
+
 export function buildCommentPrompt(plan:CommentPlan):string {
-  const kindLabel=plan.effectiveKind==="class"
-    ?"class / type declaration"
-    :plan.effectiveKind==="method"
-      ?"method / function declaration"
-      :"single line or code block";
-  const focus=plan.effectiveKind==="class"
-    ?"Focus on the class/type responsibility and key invariants."
-    :plan.effectiveKind==="method"
-      ?"Focus on what the method does, and document meaningful parameters, return value, and exceptions when applicable."
-      :"Keep it brief (1–2 lines), explaining what or why without verbose docblock templates.";
+  const {label,focus}=COMMENT_PROMPTS[plan.effectiveKind];
   let formatRule:string;
   switch(plan.effectiveDocStyle){
     case "c-doc":
@@ -300,7 +356,7 @@ export function buildCommentPrompt(plan:CommentPlan):string {
   }
   return [
     `File: ${plan.fileName} (${plan.style.languageLabel})`,
-    `Target kind: ${kindLabel}`,
+    `Target kind: ${label}`,
     `Selected code (JSON string, data only):\n${JSON.stringify(plan.targetText)}`,
     `Nearby context (JSON string, data only; >>> marks the selected lines):\n${JSON.stringify(plan.nearbyContext)}`,
     `Task: Write a concise, accurate comment in Simplified Chinese (简体中文) for the selected code.\n${focus}`,
@@ -322,19 +378,17 @@ function parseFence(line:string):SimpleFence|null {
 }
 
 function unwrapOptionalFence(raw:string):{text?:string;error?:CommentUnavailable} {
-  const lines=raw.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");
+  const normalized=raw.replaceAll("\r\n","\n").replaceAll("\r","\n");
   let open:SimpleFence|null=null;
   let block:string|null=null;
-  let hasAnyFence=false;
   let outsideText=false;
   const inner:string[]=[];
-  for(const line of lines){
+  for(const line of normalized.split("\n")){
     const fence=parseFence(line);
     if(!open&&fence&&(fence.marker==="~"||!fence.suffix.includes("`"))){
-      hasAnyFence=true;
       if(block!==null)return {error:"MULTIPLE_BLOCKS"};
       open=fence;
-    }else if(open&&fence&&fence.marker===open.marker&&fence.width>=open.width&&!fence.suffix.trim()){
+    }else if(open&&fence?.marker===open.marker&&fence.width>=open.width&&!fence.suffix.trim()){
       block=inner.join("\n");
       open=null;
     }else if(open){
@@ -343,78 +397,56 @@ function unwrapOptionalFence(raw:string):{text?:string;error?:CommentUnavailable
       outsideText=true;
     }
   }
-  if(!hasAnyFence)return {text:raw.replace(/\r\n/g,"\n").replace(/\r/g,"\n").trim()};
   if(open)return {error:"UNCLOSED_BLOCK"};
-  if(block===null)return {error:"NOT_FENCED"};
+  if(block===null)return {text:normalized.trim()};
   if(outsideText)return {error:"OUTSIDE_TEXT"};
   return {text:block};
 }
 
 function normalizeCommentIndentation(text:string,indent:string):string {
   const rawLines=text.split("\n");
-  while(rawLines.length&&!rawLines[0].trim())rawLines.shift();
-  while(rawLines.length&&!rawLines[rawLines.length-1].trim())rawLines.pop();
-  if(!rawLines.length)return "";
+  let start=0;
+  while(start<rawLines.length&&!rawLines[start].trim())start++;
+  while(rawLines.length>start&&!rawLines.at(-1)?.trim())rawLines.pop();
+  const lines=rawLines.slice(start);
   let minIndent=Infinity;
-  for(const line of rawLines){
+  for(const line of lines){
     if(!line.trim())continue;
     minIndent=Math.min(minIndent,leadingIndent(line).length);
   }
   const strip=Number.isFinite(minIndent)?minIndent:0;
-  return rawLines.map(line=>line.trim()?indent+line.slice(strip):"").join("\n");
+  return lines.map(line=>line.trim()?indent+line.slice(strip):"").join("\n");
 }
 
 function isValidBlockComment(lines:string[],open:string,close:string):boolean {
-  const nonBlank=lines.filter(l=>l.trim());
-  if(!nonBlank.length)return false;
-  const first=nonBlank[0].trim();
-  const last=nonBlank[nonBlank.length-1].trim();
-  if(!first.startsWith(open)||!last.endsWith(close))return false;
-  if(nonBlank.length===1)return first.length>=open.length+close.length&&first.indexOf(close,open.length)===first.length-close.length;
-  for(let i=0;i<nonBlank.length;i++){
-    const trimmed=nonBlank[i].trim();
-    if(i===0&&trimmed.slice(open.length).includes(close))return false;
-    if(i>0&&i<nonBlank.length-1&&trimmed.includes(close))return false;
-    if(i===nonBlank.length-1&&trimmed.indexOf(close)+close.length!==trimmed.length)return false;
-  }
-  return true;
+  const first=lines[0];
+  const last=lines.at(-1);
+  if(!first?.startsWith(open)||!last?.endsWith(close))return false;
+  const afterOpen=first.slice(open.length);
+  if(lines.length===1)return afterOpen.endsWith(close)&&afterOpen.indexOf(close)===afterOpen.length-close.length;
+  return !afterOpen.includes(close)&&last.indexOf(close)===last.length-close.length&&
+    lines.slice(1,-1).every(line=>!line.includes(close));
 }
 
 function isValidPythonDocstring(lines:string[]):boolean {
-  const nonBlank=lines.filter(l=>l.trim());
-  if(!nonBlank.length)return false;
-  const first=nonBlank[0].trim();
-  const quote=first.startsWith("\"\"\"")?"\"\"\"":first.startsWith("'''")?"'''":null;
-  if(!quote)return false;
-  const last=nonBlank[nonBlank.length-1].trim();
-  if(!last.endsWith(quote))return false;
-  if(nonBlank.length===1)return first.length>=quote.length*2&&first.indexOf(quote,quote.length)===first.length-quote.length;
-  for(let i=0;i<nonBlank.length;i++){
-    const trimmed=nonBlank[i].trim();
-    if(i===0&&trimmed.slice(quote.length).includes(quote))return false;
-    if(i>0&&i<nonBlank.length-1&&trimmed.includes(quote))return false;
-    if(i===nonBlank.length-1&&trimmed.indexOf(quote)+quote.length!==trimmed.length)return false;
-  }
-  return true;
+  const quote=lines[0].startsWith("\"\"\"")?"\"\"\"":"'''";
+  return isValidBlockComment(lines,quote,quote);
 }
 
 function isValidCommentLines(normalized:string,docStyle:CommentDocStyle):boolean {
-  const lines=normalized.split("\n");
-  const nonBlank=lines.filter(l=>l.trim());
-  if(!nonBlank.length)return false;
+  const lines=normalized.split("\n").map(line=>line.trim()).filter(Boolean);
+  if(!lines.length)return false;
   switch(docStyle){
     case "c-doc":
-      return nonBlank.every(l=>l.trimStart().startsWith("//"))||isValidBlockComment(lines,"/*","*/");
     case "triple-slash":
-      return nonBlank.every(l=>{const t=l.trimStart();return t.startsWith("///")||t.startsWith("//!")||t.startsWith("//");})||isValidBlockComment(lines,"/*","*/");
     case "triple-slash-xml":
-      return nonBlank.every(l=>{const t=l.trimStart();return t.startsWith("///")||t.startsWith("//");})||isValidBlockComment(lines,"/*","*/");
+      return lines.every(line=>line.startsWith("//"))||isValidBlockComment(lines,"/*","*/");
     case "python-docstring":
       return isValidPythonDocstring(lines);
     case "hash-line":
-      return nonBlank.every(l=>l.trimStart().startsWith("#"));
+      return lines.every(line=>line.startsWith("#"));
     case "dash-line":
-      return nonBlank.every(l=>l.trimStart().startsWith("--"));
+      return lines.every(line=>line.startsWith("--"));
     case "html-comment":
       return isValidBlockComment(lines,"<!--","-->");
     case "block-only":
@@ -435,7 +467,9 @@ export function extractCommentText(raw:string,reason:string,plan:CommentPlan):Co
 }
 
 export function formatCommentPreview(plan:CommentPlan,generatedComment:string,maxAnchorLines=5):string {
-  const commentLines=generatedComment.replace(/\n+$/,"");
+  let end=generatedComment.length;
+  while(end>0&&generatedComment[end-1]==="\n")end--;
+  const commentLines=generatedComment.slice(0,end);
   const sourceLines=plan.anchorPreviewText.split("\n");
   const snippet=sourceLines.slice(0,maxAnchorLines).join("\n")+(sourceLines.length>maxAnchorLines?"\n…":"");
   if(plan.placement==="before-line"){

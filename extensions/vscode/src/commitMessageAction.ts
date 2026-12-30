@@ -19,6 +19,9 @@ interface GitRepository {
   diffIndexWithHEAD(path?:string):Promise<string>;
 }
 
+type CommitGeneration={cancel?:()=>void};
+type CommitProfile=Awaited<ReturnType<ProfileStore["get"]>>;
+
 interface GitAPI {
   repositories:GitRepository[];
 }
@@ -40,8 +43,8 @@ function statusLabel(code:number):string {
 }
 
 export class CommitMessageFeature implements vscode.Disposable {
-  private running=false;
-  private activeCancel?:()=>void;
+  private readonly active=new Map<string,CommitGeneration>();
+  private disposed=false;
   private readonly controller=new ChatController();
 
   constructor(private readonly context:vscode.ExtensionContext){}
@@ -78,7 +81,7 @@ export class CommitMessageFeature implements vscode.Disposable {
     const rootPath=repo.rootUri.fsPath;
     const files:CommitDiffFile[]=[];
     for(const change of changes){
-      const rel=(relative(rootPath,change.uri.fsPath)||basename(change.uri.fsPath)).replace(/\\/g,"/");
+      const rel=(relative(rootPath,change.uri.fsPath)||basename(change.uri.fsPath)).replaceAll("\\","/");
       let diff="";
       if(change.status!==7){
         try{
@@ -92,22 +95,10 @@ export class CommitMessageFeature implements vscode.Disposable {
     return files;
   }
 
-  async generate(sourceControl?:vscode.SourceControl){
-    if(this.running){
-      void vscode.window.showInformationMessage("DevFerry：正在生成 Commit 信息，请稍候。");
-      return;
-    }
-    const repo=await this.pickRepository(sourceControl);
-    if(!repo)return;
-
-    const files=await this.collectDiffFiles(repo);
-    if(!files.length){
-      void vscode.window.showInformationMessage("DevFerry：没有检测到已暂存或未暂存的 Git 变更。");
-      return;
-    }
-
+  private async pickProfile():Promise<CommitProfile|undefined> {
     const profileStore=new ProfileStore(this.context.globalState,this.context.secrets);
     const profiles=await profileStore.availableProfiles();
+    if(this.disposed)return;
     if(!profiles.length){
       void vscode.window.showWarningMessage("DevFerry：暂无可用模型，请先在供应商设置中配置。");
       return;
@@ -116,87 +107,101 @@ export class CommitMessageFeature implements vscode.Disposable {
       profiles.map(p=>({label:`${p.name} · ${p.modelId}`,id:p.id})),
       {placeHolder:"选择用于生成 Commit 信息的模型"}
     );
-    if(!selected)return;
-
-    let configured:{profile:import("@assistant/protocol").ProviderProfile;apiKey:string};
+    if(!selected||this.disposed)return;
     try{
-      configured=await profileStore.get(selected.id);
+      return await profileStore.get(selected.id);
     }catch(error){
       const msg=error instanceof InsecureProviderError
         ?"配置了 API Key 的 HTTP 供应商需在设置中勾选「允许通过 HTTP 明文发送 API Key」。"
         :"无法读取供应商配置。";
       void vscode.window.showWarningMessage(`DevFerry：${msg}`);
+    }
+  }
+
+  async generate(sourceControl?:vscode.SourceControl){
+    if(this.disposed)return;
+    const repo=await this.pickRepository(sourceControl);
+    if(!repo||this.disposed)return;
+    const key=repo.rootUri.toString();
+    if(this.active.has(key)){
+      void vscode.window.showInformationMessage("DevFerry：该仓库正在生成 Commit 信息，请稍候。");
       return;
     }
-
-    const previousValue=repo.inputBox.value;
-    const diffSummary=formatCommitDiff(files);
-    this.running=true;
+    const operation:CommitGeneration={};
+    this.active.set(key,operation);
 
     try{
+      const files=await this.collectDiffFiles(repo);
+      if(this.disposed)return;
+      if(!files.length){
+        void vscode.window.showInformationMessage("DevFerry：没有检测到已暂存或未暂存的 Git 变更。");
+        return;
+      }
+      const configured=await this.pickProfile();
+      if(!configured||this.disposed)return;
+      const prompt=buildCommitPrompt(formatCommitDiff(files));
       await vscode.window.withProgress(
         {location:vscode.ProgressLocation.SourceControl,title:"DevFerry：正在生成 Commit 信息…",cancellable:true},
-        async(_progress,token)=>{
-          let raw="";
-          let finished=false;
-          await new Promise<void>(resolve=>{
-            const cancel=startOneShot({
-              controller:this.controller,
-              profile:configured.profile,
-              apiKey:configured.apiKey,
-              prompt:buildCommitPrompt(diffSummary),
-              onDelta:chunk=>{
-                if(token.isCancellationRequested||finished)return;
-                raw+=chunk;
-                repo.inputBox.value=raw;
-              },
-              onDone:reason=>{
-                finished=true;
-                if(token.isCancellationRequested){
-                  repo.inputBox.value=previousValue;
-                  resolve();return;
-                }
-                if(reason!=="stop"){
-                  repo.inputBox.value=previousValue;
-                  void vscode.window.showWarningMessage("DevFerry：模型回复未完整结束，已保留原 Commit 信息。");
-                  resolve();return;
-                }
-                const message=cleanCommitMessage(raw);
-                if(!message){
-                  repo.inputBox.value=previousValue;
-                  void vscode.window.showWarningMessage("DevFerry：模型未返回有效的 Commit 信息。");
-                }else{
-                  repo.inputBox.value=message;
-                }
-                resolve();
-              },
-              onCanceled:()=>{
-                finished=true;
-                repo.inputBox.value=previousValue;
-                resolve();
-              },
-              onError:category=>{
-                finished=true;
-                repo.inputBox.value=previousValue;
-                void vscode.window.showWarningMessage(`DevFerry：${commitErrorMessage(category)}`);
-                resolve();
-              }
-            });
-            this.activeCancel=cancel;
-            token.onCancellationRequested(()=>{
-              if(!finished)cancel();
-            });
-          });
-        }
+        (_progress,token)=>this.stream(repo,key,operation,configured,prompt,token)
       );
     }finally{
-      this.activeCancel=undefined;
-      this.running=false;
+      if(this.active.get(key)===operation)this.active.delete(key);
+    }
+  }
+
+  private async stream(repo:GitRepository,key:string,operation:CommitGeneration,configured:CommitProfile,prompt:string,token:vscode.CancellationToken){
+    if(this.disposed||token.isCancellationRequested||this.active.get(key)!==operation)return;
+    const previousValue=repo.inputBox.value;
+    let raw="";
+    let finished=false;
+    let subscription:vscode.Disposable|undefined;
+
+    try{
+      await new Promise<void>(resolve=>{
+        const isCurrent=()=>!finished&&this.active.get(key)===operation;
+        const finish=(value:string,warning?:string)=>{
+          if(!isCurrent())return;
+          finished=true;
+          repo.inputBox.value=value;
+          if(warning)void vscode.window.showWarningMessage(`DevFerry：${warning}`);
+          resolve();
+        };
+        const cancel=startOneShot({
+          controller:this.controller,...configured,prompt,
+          onDelta:chunk=>{
+            if(!isCurrent()||token.isCancellationRequested)return;
+            raw+=chunk;
+            repo.inputBox.value=raw;
+          },
+          onDone:reason=>{
+            if(token.isCancellationRequested){finish(previousValue);return;}
+            if(reason!=="stop"){
+              finish(previousValue,"模型回复未完整结束，已保留原 Commit 信息。");
+              return;
+            }
+            const message=cleanCommitMessage(raw);
+            if(message)finish(message);
+            else finish(previousValue,"模型未返回有效的 Commit 信息。");
+          },
+          onCanceled:()=>finish(previousValue),
+          onError:category=>finish(previousValue,commitErrorMessage(category))
+        });
+        operation.cancel=()=>{
+          finish(previousValue);
+          cancel();
+        };
+        subscription=token.onCancellationRequested(operation.cancel);
+        if(token.isCancellationRequested)operation.cancel();
+      });
+    }finally{
+      subscription?.dispose();
+      operation.cancel=undefined;
     }
   }
 
   dispose(){
-    this.activeCancel?.();
-    this.activeCancel=undefined;
+    this.disposed=true;
+    for(const operation of this.active.values())operation.cancel?.();
+    this.active.clear();
   }
 }

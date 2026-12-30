@@ -3,7 +3,7 @@ import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createServer} from "node:http";
-import type {ChatEvent,ProviderProfile,ResponseEnvelope} from "@assistant/protocol";
+import {MAX_CONTEXT_BYTES,MAX_CONTEXT_ITEMS,type ChatEvent,type ProviderProfile,type ResponseEnvelope,type SelectionContext} from "@assistant/protocol";
 import {ProfileStore,HistoryStore,projectKey} from "../src/storage";
 import {HostBridge} from "../src/hostBridge";
 import {renderChatHtml} from "../src/chatViewHtml";
@@ -102,6 +102,32 @@ describe("P3 host",()=>{
       expect(await take("first")).toMatchObject({ok:true,result:f.selection});
       expect(await take("second")).toMatchObject({ok:true,result:null});
       expect(await f.history.list()).toEqual([]);
+    }finally{host.dispose();}
+  });
+  it("rejects over-budget shortcut batches atomically and clears attached snapshots",async()=>{
+    const f=await fixture();
+    const session=await f.ok("chat.new");
+    const item={path:"中文.ts",text:"中".repeat(24_000)};
+    let captures:SelectionContext[]=[];
+    const host=new HostBridge(f.store,f.history,()=>null,async()=>{},()=>{},undefined,undefined,()=>captures);
+    let n=0;
+    function request(method:string,payload:unknown={}){
+      return host.handle({version:1,id:`context-${++n}`,method,payload});
+    }
+    function attach(items:SelectionContext[]){
+      captures=items;
+      return request("context.attach",{sessionId:session.id,source:"shortcut"});
+    }
+    try{
+      expect(await attach([item])).toMatchObject({ok:true,result:{contexts:[item]}});
+      const another={...item,path:"另一个.ts"};
+      expect(JSON.stringify([item,another]).length).toBeLessThan(MAX_CONTEXT_BYTES);
+      expect(await attach([another])).toMatchObject({ok:false,error:"CONTEXT_LIMIT"});
+      const many=Array.from({length:MAX_CONTEXT_ITEMS},(_,i)=>({path:`f${i}.ts`,text:"code"}));
+      expect(await attach(many)).toMatchObject({ok:false,error:"CONTEXT_LIMIT"});
+      expect(await attach([])).toMatchObject({ok:true,result:{contexts:[item],added:false}});
+      expect(await request("context.clear")).toMatchObject({ok:true});
+      expect(await attach([])).toMatchObject({ok:true,result:{contexts:[],added:false}});
     }finally{host.dispose();}
   });
   it("uses actual Core SSE for both protocols, only explicit selection, persists complete turns and cancel",async()=>{
