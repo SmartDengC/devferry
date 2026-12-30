@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import {randomBytes,randomUUID} from "node:crypto";
 import {HostBridge} from "./hostBridge";
 import {HistoryStore,ProfileStore,projectKey} from "./storage";
-import {currentSelection} from "./context";
+import {currentFile,currentSelection} from "./context";
 import {renderChatHtml} from "./chatViewHtml";
 import type {SelectionContext} from "@assistant/protocol";
 
@@ -11,7 +11,7 @@ export class ChatView implements vscode.WebviewViewProvider,vscode.Disposable {
   private bridge?:HostBridge;
   private disposables:vscode.Disposable[]=[];
   private initialized=false;
-  private pendingSelection?:SelectionContext;
+  private pendingSelections:SelectionContext[]=[];
   private readonly workspaceChange:vscode.Disposable;
   constructor(private readonly context:vscode.ExtensionContext){
     this.workspaceChange=vscode.workspace.onDidChangeWorkspaceFolders(()=>{if(this.view)void this.mount(this.view);});
@@ -20,18 +20,29 @@ export class ChatView implements vscode.WebviewViewProvider,vscode.Disposable {
   async addSelectionToChat(){
     const selection=currentSelection();
     if(!selection)return;
-    this.pendingSelection=selection;
+    this.pendingSelections.push(selection);
+    await vscode.commands.executeCommand("devferry.chat.focus");
+    await this.notifySelection();
+  }
+  async addFileToChat(){
+    const file=currentFile();
+    if(!file){
+      void vscode.window.showInformationMessage("DevFerry：当前没有可添加的项目文本文件（或文件超过 128 KiB）。");
+      return;
+    }
+    this.pendingSelections.push(file);
     await vscode.commands.executeCommand("devferry.chat.focus");
     await this.notifySelection();
   }
   private async notifySelection(){
-    if(this.initialized&&this.pendingSelection&&this.view)
+    if(this.initialized&&this.pendingSelections.length&&this.view)
       await this.view.webview.postMessage({type:"devferry.editorSelection"});
   }
   private takeSelection(){
-    const selection=this.pendingSelection;
-    this.pendingSelection=undefined;
-    return selection??null;
+    return this.pendingSelections.shift()??null;
+  }
+  private takeSelections(){
+    return this.pendingSelections.splice(0);
   }
   private project(){
     const folders=(vscode.workspace.workspaceFolders??[]).map(f=>f.uri.toString());
@@ -48,7 +59,7 @@ export class ChatView implements vscode.WebviewViewProvider,vscode.Disposable {
     const history=new HistoryStore(this.context.globalStorageUri.fsPath,this.project());
     const bridge=new HostBridge(profileStore,history,currentSelection,t=>vscode.env.clipboard.writeText(t),event=>{
       if(this.bridge===bridge)void view.webview.postMessage({version:1,id:randomUUID(),method:"chat.event",payload:event});
-    },()=>this.takeSelection());
+    },()=>this.takeSelection(),currentFile,()=>this.takeSelections());
     this.bridge=bridge;
     this.disposables.push(view.webview.onDidReceiveMessage(async(input:unknown)=>{
       const reply=await bridge.handle(input);

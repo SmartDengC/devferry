@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import {ChatController,buildMessages,regenerateHistory} from "@assistant/core";
 import {parseEnvelope,type ChatEvent,type ChatStatusResult,type ChatTerminal,type SelectionContext,type RequestEnvelope,type ResponseEnvelope,type SessionSnapshot} from "@assistant/protocol";
 import {HistoryStore,ProfileStore,HistoryDamagedError,HistoryBusyError,HistoryConflictError,SessionLimitError,InsecureProviderError,validId,MAX_SESSION} from "./storage";
+import {ChatContexts,ContextLimitError,MAX_CONTEXT_BYTES} from "./chatContexts";
 
 function fields(input:unknown,allowed:string[]):Record<string,unknown>{
   if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!allowed.includes(k)))throw Error("Invalid payload");
@@ -11,7 +12,7 @@ function string(input:unknown,max=128){if(typeof input!=="string"||!input.trim()
 function id(input:unknown){if(!validId(input))throw Error("Invalid ID");return input;}
 function selection(input:unknown):SelectionContext{
   const p=fields(input,["path","text","language"]);
-  const path=string(p.path,1024),text=string(p.text,128*1024);
+  const path=string(p.path,1024),text=string(p.text,MAX_CONTEXT_BYTES);
   return {path,text,...(p.language!==undefined?{language:string(p.language,128)}:{})};
 }
 type Run={requestId:string;session:SessionSnapshot;text:string;closed:boolean;release:()=>Promise<void>};
@@ -25,11 +26,14 @@ export class HostBridge {
   private outcomes=new Map<string,{sessionId:string;result:ChatStatusResult}>();
   private active=new Map<string,Run>();
   private preview?:SelectionContext;
+  private readonly contexts=new ChatContexts();
   private disposed=false;
   private connectionTest?:string;
   constructor(private readonly profiles:ProfileStore,private readonly history:HistoryStore,
     private readonly getSelection:()=>SelectionContext|null,private readonly copy:(text:string)=>PromiseLike<void>,
-    private readonly emit:(event:ChatEvent)=>void,private readonly takeShortcutSelection:()=>SelectionContext|null=()=>null){}
+    private readonly emit:(event:ChatEvent)=>void,private readonly takeShortcutSelection:()=>SelectionContext|null=()=>null,
+    private readonly getCurrentFile:()=>SelectionContext|null=()=>null,
+    private readonly takeShortcutSelections?:()=>SelectionContext[]){}
   private serial<T>(fn:()=>Promise<T>):Promise<T>{
     const next=this.queue.then(fn);this.queue=next.catch(()=>undefined);return next;
   }
@@ -60,6 +64,7 @@ export class HostBridge {
       else if(error instanceof HistoryBusyError)code="HISTORY_BUSY";
       else if(error instanceof HistoryConflictError)code="HISTORY_CONFLICT";
       else if(error instanceof SessionLimitError)code="SESSION_LIMIT";
+      else if(error instanceof ContextLimitError)code="CONTEXT_LIMIT";
       else if(error instanceof InsecureProviderError)code="KEY_REQUIRES_HTTPS";
       return {version:1,id:replyId,ok:false,error:code};
     }
@@ -81,7 +86,7 @@ export class HostBridge {
         return summary;
       }
       case "chat.delete":{const p=fields(payload,["sessionId"]);const s=id(p.sessionId);if(this.active.has(s))throw Error("Active session");await this.history.delete(s);return {ok:true};}
-      case "chat.start":return this.beginTracked(fields(payload,["sessionId","requestId","profileId","userMessageId","prompt","selection"]),false);
+      case "chat.start":return this.beginTracked(fields(payload,["sessionId","requestId","profileId","userMessageId","prompt","selection","contexts"]),false);
       case "chat.regenerate":return this.beginTracked(fields(payload,["sessionId","requestId","profileId","userMessageId","assistantMessageId"]),true);
       case "chat.status":{
         const p=fields(payload,["requestId","sessionId"]),outcome=this.outcomes.get(id(p.requestId));
@@ -93,6 +98,33 @@ export class HostBridge {
         this.core.cancel(run.requestId);return {ok:true};
       }
       case "context.getSelection":return this.previewSelection(payload);
+      case "context.attach":{
+        const p=fields(payload,["sessionId","source"]),sessionId=id(p.sessionId);
+        if(this.active.has(sessionId))throw new HistoryBusyError();
+        await this.history.load(sessionId);
+        const source=string(p.source,32);
+        let captured:SelectionContext[];
+        if(source==="selection"){
+          const one=this.getSelection();captured=one?[selection(one)]:[];
+        }else if(source==="file"){
+          const one=this.getCurrentFile();captured=one?[selection(one)]:[];
+        }else if(source==="shortcut"){
+          const items=this.takeShortcutSelections
+            ?this.takeShortcutSelections()
+            :(()=>{const one=this.takeShortcutSelection();return one?[one]:[];})();
+          captured=items.map(selection);
+        }else throw Error("Unknown context source");
+        const list=this.contexts.attach(sessionId,captured);
+        return {contexts:list,added:captured.length>0};
+      }
+      case "context.detach":{
+        const p=fields(payload,["sessionId","context"]),sessionId=id(p.sessionId);
+        if(this.active.has(sessionId))throw new HistoryBusyError();
+        return this.contexts.detach(sessionId,selection(p.context));
+      }
+      case "context.clear":{
+        fields(payload,[]);this.contexts.clear();this.preview=undefined;return {ok:true};
+      }
       case "clipboard.copy":{
         const p=fields(payload,["text"]);await this.copy(string(p.text,512*1024));return {ok:true};
       }
@@ -140,12 +172,20 @@ export class HostBridge {
       const prompt=string(p.prompt,128*1024),userMessageId=id(p.userMessageId);
       if(session.messages.some(m=>m.id===userMessageId))throw Error("Duplicate message");
       let context:SelectionContext|undefined;
+      if(p.selection!==undefined&&p.contexts!==undefined)throw Error("Cannot combine selection and contexts");
       if(p.selection!==undefined){
         context=selection(p.selection);
         if(!this.preview||JSON.stringify(context)!==JSON.stringify(this.preview))throw Error("Selection was not previewed");
       }
+      let messageContent=prompt;
+      if(p.contexts!==undefined){
+        if(!Array.isArray(p.contexts))throw Error("Invalid contexts");
+        messageContent=this.contexts.content(sessionId,p.contexts.map(selection),prompt);
+      }else if(this.contexts.has(sessionId)){
+        throw Error("Contexts were not supplied");
+      }
       if(!session.messages.length&&session.title==="新会话")autoTitle=prompt.trim().slice(0,40);
-      session.messages=buildMessages(session.messages,prompt,context);
+      session.messages=buildMessages(session.messages,messageContent,context);
       session.messages.at(-1)!.id=userMessageId;
     }
     this.remember(this.usedRequests,requestId);
@@ -153,6 +193,7 @@ export class HostBridge {
     session=await this.history.commitMessages(sessionId,expected,session.messages,autoTitle);
     this.outcomes.set(requestId,{sessionId,result:{status:"accepted"}});
     this.preview=undefined;
+    this.contexts.clear();
     const run:Run={requestId,session,text:"",closed:false,release};this.active.set(sessionId,run);
     const failed=()=>this.receive(run,{type:"error",requestId,sessionId,category:"runtime",message:"Chat execution failed",retryable:false});
     // The user turn is already durable. A runtime error is now a terminal
@@ -208,5 +249,5 @@ export class HostBridge {
     if(!success)throw Error("Connection failed");
     return {message:"连接测试通过"};
   }
-  dispose(){this.disposed=true;this.preview=undefined;if(this.connectionTest)this.core.cancel(this.connectionTest);for(const run of this.active.values())this.core.cancel(run.requestId);}
+  dispose(){this.disposed=true;this.preview=undefined;this.contexts.clear();if(this.connectionTest)this.core.cancel(this.connectionTest);for(const run of this.active.values())this.core.cancel(run.requestId);}
 }

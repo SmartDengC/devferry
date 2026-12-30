@@ -2,6 +2,9 @@ import * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import { handleSmoke } from "@assistant/core";
 import { ChatView } from "./chatView";
+import { InlineEditFeature } from "./inlineEditAction";
+import { AddCommentFeature } from "./addCommentAction";
+import { CommitMessageFeature } from "./commitMessageAction";
 
 export function activate(context: vscode.ExtensionContext) {
   let roundTrip = false;
@@ -43,8 +46,18 @@ vscode.postMessage({version:1,id:"p0-vscode",type:"ping"});
   };
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("devferry.smoke", provider));
   const chat=new ChatView(context);
-  context.subscriptions.push(chat,vscode.window.registerWebviewViewProvider("devferry.chat",chat,{webviewOptions:{retainContextWhenHidden:true}}),
+  const inlineEdit=new InlineEditFeature(context);
+  const addComment=new AddCommentFeature(context);
+  const commitMessage=new CommitMessageFeature(context);
+  context.subscriptions.push(
+    chat,inlineEdit,addComment,commitMessage,
+    vscode.window.registerWebviewViewProvider("devferry.chat",chat,{webviewOptions:{retainContextWhenHidden:true}}),
     vscode.commands.registerCommand("devferry.openChat",()=>vscode.commands.executeCommand("devferry.chat.focus")),
-    vscode.commands.registerCommand("devferry.addSelectionToChat",()=>chat.addSelectionToChat()));
+    vscode.commands.registerCommand("devferry.addSelectionToChat",()=>chat.addSelectionToChat()),
+    vscode.commands.registerCommand("devferry.addFileToChat",()=>chat.addFileToChat()),
+    vscode.commands.registerCommand("devferry.inlineEdit",()=>inlineEdit.open()),
+    vscode.commands.registerCommand("devferry.addComment",()=>addComment.open()),
+    vscode.commands.registerCommand("devferry.generateCommitMessage",(sc?:vscode.SourceControl)=>commitMessage.generate(sc))
+  );
   return { hasRoundTrip: () => roundTrip, hasChatRoundTrip: () => chat.hasRoundTrip };
 }

@@ -76,7 +76,7 @@ exports.run=async()=>{
     assert.ok((await frame.locator(".selection-card pre").innerText()).includes("const demo"));
     assert.equal(requests.length,beforeRejected);
     // Remove once and send no selection; then add explicitly for the next request.
-    await button("移除选中代码").click();
+    await button("移除 example.ts").click();
     await frame.getByLabel("消息",{exact:true}).fill("first IDE question");
     await button("发送").click();
     await until(async()=> (await status()).includes("生成完成"),"OpenAI completion");

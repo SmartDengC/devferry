@@ -58,7 +58,7 @@ export function ChatPanel({bridge,mock=false}:{bridge:UiBridge;mock?:boolean}){
   const [contexts,setContexts]=useState<SelectionContext[]>([]);
   const [contextPending,setContextPending]=useState(false);
   const contextLock=useRef(false);
-  const ideaContext=typeof document!=="undefined"&&document.documentElement.dataset.host==="jetbrains";
+  const ideaContext=typeof document!=="undefined"&&(document.documentElement.dataset.host==="vscode"||document.documentElement.dataset.host==="jetbrains");
   const [shortcutPending,setShortcutPending]=useState(false);
   const [deleteTargetId,setDeleteTargetId]=useState<string|null>(null);
   const [replyMenu,setReplyMenu]=useState<{x:number;y:number;text:string}|null>(null);
