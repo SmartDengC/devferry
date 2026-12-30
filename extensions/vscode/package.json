@@ -3,7 +3,7 @@
   "displayName": "DevFerry",
   "description": "Local-first AI chat with your own OpenAI or Anthropic-compatible models.",
   "publisher": "SmartDengC",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "engines": {
     "vscode": "^1.100.0"
   },
